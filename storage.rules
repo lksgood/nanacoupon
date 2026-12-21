@@ -1,0 +1,21 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    function allowed() {
+      return request.auth != null
+        && request.auth.token.email_verified == true
+        && request.auth.token.email in firestore.get(/databases/(default)/documents/config/allowlist).data.emails;
+    }
+
+    // 이미지는 본인 uid 경로에서만, 허용된 계정만. 장당 20MB 이하.
+    match /users/{uid}/{kind}/{imageId} {
+      allow read: if allowed() && request.auth.uid == uid;
+      allow create, update: if allowed() && request.auth.uid == uid && request.resource.size <= 20 * 1024 * 1024;
+      allow delete: if allowed() && request.auth.uid == uid;
+    }
+
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}
