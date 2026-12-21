@@ -209,13 +209,19 @@ async function runSync(manual = false) {
   if (!navigator.onLine) { if (manual) toast('인터넷에 연결돼 있지 않아요'); return; }
   state.syncing = true;
   state.syncError = '';
+  const hadNone = (await db.coupons.count()) === 0; // 새로 설치했거나 비운 폰이면 끝난 뒤 불러온 결과를 알려 준다
   if (manual) toast('동기화 중…');
   render();
   try {
     const r = await withTimeout(syncNow(state.user.uid), 60000);
     state.imagesPending = r.pendingImages || 0;
     if (r.failed?.length) state.syncError = `${r.failed.length}건을 동기화하지 못했어요 (${r.failed[0].error})`;
-    if (manual) toast(r.failed?.length ? '일부를 동기화하지 못했어요' : `동기화했어요 (받기 ${r.pulled}, 올리기 ${r.pushed})`);
+    if (hadNone && r.pulled > 0) {
+      const lines = [`쿠폰 ${r.pulled}개를 불러왔어요.`];
+      if (r.pendingImages) lines.push(`이미지 ${r.pendingImages}개는 아직 받는 중이에요. 잠시 뒤 설정에서 다시 동기화해 보세요.`);
+      if (r.failed?.length) lines.push(`${r.failed.length}건은 받지 못했어요 (${r.failed[0].error}).`);
+      noticeDialog({ title: '내 쿠폰을 불러왔어요', message: lines.join(' ') });
+    } else if (manual) toast(r.failed?.length ? '일부를 동기화하지 못했어요' : `동기화했어요 (받기 ${r.pulled}, 올리기 ${r.pushed})`);
   } catch (e) {
     const code = e?.code || e?.message || 'error';
     state.syncError = e?.code === 'permission-denied' ? '허용되지 않은 계정이에요' : `동기화에 실패했어요 (${code})`;
@@ -229,6 +235,12 @@ async function runSync(manual = false) {
 }
 
 /* ---------- 도우미 ---------- */
+function noticeDialog({ title, message, ok = '확인' }) {
+  $overlay.innerHTML = `<div class="overlay-scrim center"><div class="alert" role="alertdialog" aria-modal="true">
+    <div class="al-body"><div class="al-title">${esc(title)}</div><div class="al-msg">${esc(message)}</div></div>
+    <div class="al-actions"><button data-r="1">${esc(ok)}</button></div></div></div>`;
+  $overlay.onclick = (e) => { if (e.target.closest('button[data-r]')) closeOverlay(); };
+}
 function confirmDialog({ title, message, ok = '확인', destructive = false }) {
   return new Promise((resolve) => {
     $overlay.innerHTML = `<div class="overlay-scrim center"><div class="alert" role="alertdialog" aria-modal="true">
@@ -471,8 +483,8 @@ async function render() {
   if (state.gate === 'loading') return centerScreen('<div class="spinner" role="status" aria-label="불러오는 중"></div>');
   if (state.gate === 'login') {
     return centerScreen(`<img class="logo" src="./icons/icon-192.png" alt="">
-      <div class="t-largeTitle">나나쿠폰</div><div class="t-body">가족 쿠폰함이에요.<br>구글 계정으로 로그인해 주세요.</div>
-      <button class="btn btn-prominent btn-lg" data-action="login">구글로 로그인</button>
+      <div class="t-largeTitle">나나쿠폰</div><div class="t-body">가족 쿠폰함이에요.<br>앱을 지웠거나 폰을 바꿨어도, 같은 구글 계정으로 로그인하면 쿠폰이 돌아와요.</div>
+      <button class="btn btn-prominent btn-lg" data-action="login">구글로 로그인하고 내 쿠폰 불러오기</button>
       ${state.loginError ? `<div class="t-footnote" style="color:var(--urgent-ink)">${esc(state.loginError)}</div>` : ''}`);
   }
   if (state.gate === 'denied') {
