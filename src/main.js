@@ -6,12 +6,13 @@ import './tokens.css';
 import './app.css';
 import zxingWasmUrl from 'zxing-wasm/reader/zxing_reader.wasm?url';
 
-import { db, getSetting, setSetting } from './lib/db.js';
+import { db, getSetting, setSetting, clearLocalData } from './lib/db.js';
 import {
   boxColorFor, compareByExpiry, matchesQuery, isExpiring, createCoupon, updateCoupon,
   trashCoupon, restoreCoupon, purgeCoupon, purgeExpiredTrash, listCoupons,
 } from './lib/coupons.js';
 import { daysLeft, urgency, formatDday, formatExpiry, formatShort, formatMonthDay, trashDaysLeft, isValidDateStr, parseLooseDate } from './lib/dates.js';
+import { decideOwner } from './lib/account.js';
 import { isValidPin, newSalt, hashPin, verifyPin, shouldLock, cooldownLeft, MAX_TRIES, PIN_MIN, PIN_MAX } from './lib/lock.js';
 import { initBarcode, detectBarcode, groupDigits } from './lib/barcode.js';
 import { decode, toImageData, suggestProductRegion, cropSquare, cropBarcode, sha256Hex, MAX_BYTES } from './lib/image.js';
@@ -357,6 +358,7 @@ function settingsHtml() {
       <li class="row"><span>사용량</span><span class="trail">${used}</span></li>
       <li class="row"><span>홈 화면 앱으로 실행 중</span><span class="trail">${standalone ? '예' : '아니요'}</span></li></ul>
     <div class="section-footer">앱 아이콘을 지우면 이 폰의 쿠폰도 사라져요. 로그인해 두면 같은 구글 계정으로 다시 불러올 수 있어요.</div>
+    ${state.user ? `<div class="section-header">내 데이터</div><ul class="list is-inset"><li class="row clickable" data-action="server-delete"><span style="color:var(--urgent-ink)">서버 데이터 모두 지우기<span class="sub">서버의 쿠폰·이미지를 지우고 로그아웃해요</span></span><span class="trail">${ico('chevron-right', 'ico--sm')}</span></li></ul>` : ''}
     <div class="section-header">정보</div><ul class="list is-inset"><li class="row"><span><a href="./privacy.html">개인정보 처리방침</a></span></li><li class="row"><span>버전</span><span class="trail">시제품 0.1 · ${esc(__BUILD__)}</span></li></ul>`;
 }
 
@@ -873,7 +875,24 @@ document.addEventListener('click', async (e) => {
     case 'thr': { const n = Math.min(30, Math.max(1, state.settings.threshold + Number(el.dataset.d))); state.settings.threshold = n; await setSetting('threshold', n); render(); break; }
     case 'login': doLogin(); break;
     case 'logout':
-      if (await confirmDialog({ title: '로그아웃할까요?', message: '이 폰에 있는 쿠폰은 그대로 남아요.', ok: '로그아웃' })) { await fb.logout(); }
+      if (await confirmDialog({ title: '로그아웃할까요?', message: '로그아웃하면 이 폰의 쿠폰을 지울지도 물어봐요.', ok: '로그아웃' })) {
+        if (state.pending > 0 && !(await confirmDialog({ title: '아직 올리지 못한 변경이 있어요', message: `${state.pending}건이 서버에 올라가지 않았어요. 이 상태에서 로그아웃하면 지운 뒤 복구할 수 없을 수 있어요. 계속할까요?`, ok: '계속', destructive: true }))) break;
+        const wipe = await confirmDialog({ title: '이 폰의 쿠폰도 지울까요?', message: '남겨 두면 같은 계정으로 다시 로그인할 때 그대로 쓰고, 지우면 다시 로그인할 때 서버에서 불러와요. 취소를 누르면 남겨요.', ok: '지우기', destructive: true });
+        if (wipe) { await clearLocalData(); await loadSettings(); state.coupons = []; urlCache.clear(); barcodeCache.clear(); }
+        await fb.logout();
+      }
+      break;
+    case 'server-delete':
+      if (await confirmDialog({ title: '서버 데이터를 모두 지울까요?', message: '서버에 올려 둔 쿠폰과 이미지가 모두 지워져요. 이 폰의 쿠폰은 남지만 다른 기기에서는 사라져요. 되돌릴 수 없어요.', ok: '모두 지우기', destructive: true })
+        && await confirmDialog({ title: '정말 지울까요?', message: '한 번 더 확인해요. 서버 데이터는 복구할 수 없어요.', ok: '지우기', destructive: true })) {
+        try {
+          const n = await fb.deleteAllUserData(state.user.uid);
+          const authGone = await fb.deleteAuthUser();
+          await setSetting('lastSyncAt', null);
+          toast(`서버 데이터 ${n}건을 지웠어요${authGone ? '' : ' (로그인 기록은 남아 있어요)'}`);
+          await fb.logout();
+        } catch (e) { toast(`지우지 못했어요 (${e?.code || e?.message || 'error'})`); }
+      }
       break;
     case 'sync': runSync(true); break;
     default: break;
@@ -918,6 +937,15 @@ async function onUser(user) {
       return;
     }
   }
+  // 이 폰의 쿠폰이 다른 계정 것이면 섞이지 않게 먼저 정리한다
+  const owner = decideOwner({ ownerUid: await getSetting('ownerUid', null), uid: user.uid, hasLocalCoupons: (await db.coupons.count()) > 0 });
+  if (owner === 'conflict') {
+    const wipe = await confirmDialog({ title: '다른 계정의 쿠폰이 남아 있어요', message: '이 폰에는 이전에 로그인한 계정의 쿠폰이 있어요. 섞이지 않게 지우고, 지금 계정의 쿠폰을 불러올까요?', ok: '지우고 불러오기', destructive: true });
+    if (!wipe) { await fb.logout(); return; }
+    await clearLocalData();
+    await loadSettings();
+  }
+  await setSetting('ownerUid', user.uid);
   state.gate = 'app';
   await reload();
   render();

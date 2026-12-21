@@ -1,5 +1,5 @@
 import { initializeApp } from 'firebase/app';
-import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult, onAuthStateChanged, signOut } from 'firebase/auth';
+import { getAuth, deleteUser, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult, onAuthStateChanged, signOut } from 'firebase/auth';
 import { initializeFirestore, collection, getDocs, doc, setDoc, deleteDoc, limit, query, where, Bytes } from 'firebase/firestore';
 
 const env = import.meta.env;
@@ -44,6 +44,26 @@ export async function loginWithGoogle() {
 }
 export const redirectResult = () => getRedirectResult(auth);
 export const logout = () => signOut(auth);
+
+// 서버에 있는 내 쿠폰·이미지 조각을 모두 지운다. 지운 개수를 돌려준다.
+async function deleteCollection(col) {
+  let n = 0;
+  for (;;) {
+    const snap = await getDocs(query(col, limit(200)));
+    if (snap.empty) return n;
+    await Promise.all(snap.docs.map((d) => deleteDoc(d.ref)));
+    n += snap.size;
+  }
+}
+export async function deleteAllUserData(uid) {
+  const a = await deleteCollection(collection(fs, 'users', uid, 'coupons'));
+  const b = await deleteCollection(collection(fs, 'users', uid, 'imgdata'));
+  return a + b;
+}
+// 로그인 기록(계정)까지 지운다. 로그인한 지 오래되면 다시 로그인하라는 오류가 나서 false를 돌려준다.
+export async function deleteAuthUser() {
+  try { await deleteUser(auth.currentUser); return true; } catch { return false; }
+}
 
 // 허용 목록 확인: 규칙이 허용 목록 밖 계정을 거부하면 permission-denied가 난다.
 export async function checkAllowed(uid) {
