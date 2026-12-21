@@ -11,7 +11,7 @@ import {
   boxColorFor, compareByExpiry, matchesQuery, isExpiring, createCoupon, updateCoupon,
   trashCoupon, restoreCoupon, purgeCoupon, purgeExpiredTrash, listCoupons,
 } from './lib/coupons.js';
-import { daysLeft, urgency, formatDday, formatExpiry, formatShort, trashDaysLeft, isValidDateStr, parseLooseDate } from './lib/dates.js';
+import { daysLeft, urgency, formatDday, formatExpiry, formatShort, formatMonthDay, trashDaysLeft, isValidDateStr, parseLooseDate } from './lib/dates.js';
 import { initBarcode, detectBarcode, groupDigits } from './lib/barcode.js';
 import { decode, toImageData, suggestProductRegion, cropSquare, cropBarcode, sha256Hex, MAX_BYTES } from './lib/image.js';
 import * as fb from './lib/firebase.js';
@@ -213,9 +213,13 @@ function emptyHtml(searching, total) {
 /* ---------- 화면: 휴지통 ---------- */
 function trashHtml() {
   const rows = state.coupons.filter((c) => c.status === 'trashed').sort((a, b) => b.trashedAt - a.trashedAt);
-  const body = rows.length ? `<ul class="list is-inset">${rows.map((c) => `<li class="row"><span style="min-width:0;flex:1"><span style="display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(c.productName)}</span>
-      <span class="sub">${c.trashReason === 'used' ? '사용 완료' : '삭제'} · ${trashDaysLeft(c.trashedAt)}일 뒤 삭제</span></span>
-      <span class="trail"><button class="btn btn-sm btn-bordered" data-action="restore" data-id="${esc(c.id)}">되돌리기</button><button class="btn btn-icon btn-destructive" style="width:34px;min-width:34px;min-height:34px" data-action="purge" data-id="${esc(c.id)}" aria-label="바로 지우기">${ico('trash', 'ico--sm')}</button></span></li>`).join('')}</ul>
+  const body = rows.length ? `<ul class="list is-inset">${rows.map((c) => {
+    const used = c.trashReason === 'used';
+    const exp = isValidDateStr(c.expiryDate) ? `유효기간 ${formatShort(c.expiryDate).replace('까지', '')}` : '유효기간 없음';
+    return `<li class="row"><span style="min-width:0;flex:1"><span style="display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(c.productName)}</span>
+      <span class="sub"><span class="tbadge ${used ? 'is-used' : 'is-del'}">${ico(used ? 'check' : 'trash', 'ico--sm')}${used ? '사용 완료' : '삭제'}</span> ${formatMonthDay(c.trashedAt)}</span>
+      <span class="sub">${exp} · ${trashDaysLeft(c.trashedAt)}일 뒤 삭제</span></span>
+      <span class="trail"><button class="btn btn-sm btn-bordered" data-action="restore" data-id="${esc(c.id)}">되돌리기</button><button class="btn btn-icon btn-destructive" style="width:34px;min-width:34px;min-height:34px" data-action="purge" data-id="${esc(c.id)}" aria-label="바로 지우기">${ico('trash', 'ico--sm')}</button></span></li>`; }).join('')}</ul>
     <div class="section-footer">휴지통에 넣고 30일이 지나면 저절로 지워져요.</div>`
     : `<div class="empty">${ico('trash')}<div class="t-title3">휴지통이 비어 있어요</div><div class="t-footnote">사용 완료하거나 삭제한 쿠폰이 여기로 와요.</div></div>`;
   return `<div class="navbar is-large"><span class="nb-title">휴지통</span></div>${body}`;

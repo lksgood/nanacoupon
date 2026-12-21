@@ -91,3 +91,9 @@ input[type=date]{min-height:30px;font:400 16px var(--font-body)}
 .cropbox{position:absolute;border:3px solid var(--box-lemon);box-shadow:0 0 0 9999px rgb(0 0 0 / .55);border-radius:4px;cursor:grab}
 .cropctl{display:flex;align-items:center;gap:12px;padding:12px 20px calc(16px + var(--safe-bottom))}
 .cropctl input{flex:1}
+
+/* 휴지통 사유 뱃지 */
+.tbadge{display:inline-flex;align-items:center;gap:4px;padding:1px 8px;border:var(--stroke-thin) solid var(--ink);border-radius:var(--r-full);font:400 14px var(--font-body);color:var(--on-box)}
+.tbadge.is-used{background:var(--box-mint)}
+.tbadge.is-del{background:var(--box-pink)}
+.tbadge .ico{width:14px;height:14px}

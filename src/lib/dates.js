@@ -55,6 +55,13 @@ export function formatShort(expiry) {
   return `${pad(m)}.${pad(d)} (${DOW[new Date(+expiry.slice(0, 4), m - 1, d).getDay()]})까지`;
 }
 
+// 휴지통 줄에 쓰는 짧은 날짜. 예: 12.21 (월)
+export function formatMonthDay(ts) {
+  if (!Number.isFinite(ts)) return '';
+  const d = new Date(ts);
+  return `${pad(d.getMonth() + 1)}.${pad(d.getDate())} (${DOW[d.getDay()]})`;
+}
+
 // 휴지통: 보낸 뒤 30일이 지나면 영구 삭제 대상. 남은 일수(올림).
 export function trashDaysLeft(trashedAt, now = Date.now()) {
   return Math.max(0, Math.ceil((trashedAt + TRASH_DAYS * DAY_MS - now) / DAY_MS));
