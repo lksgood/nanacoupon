@@ -3,6 +3,8 @@ import { planSync, toRemote } from './sync.js';
 import * as fb from './firebase.js';
 
 let running = null;
+export let SYNC_TIMEOUT_MS = 55000;
+export const setSyncTimeout = (ms) => { SYNC_TIMEOUT_MS = ms; };
 
 export async function pendingCount() {
   return db.coupons.where('dirty').equals(1).count();
@@ -12,10 +14,17 @@ export async function pendingCount() {
 export function syncNow(uid) {
   if (!uid) return Promise.resolve({ skipped: true });
   if (running) return running;
-  running = doSync(uid).finally(() => {
-    running = null;
+  // 서버 연결이 멈춰도 다음 동기화가 막히지 않게, 오래 걸리면 포기하고 비운다.
+  let timer;
+  const timeout = new Promise((_, rej) => {
+    timer = setTimeout(() => rej(Object.assign(new Error('timeout'), { code: 'timeout' })), SYNC_TIMEOUT_MS);
   });
-  return running;
+  const p = Promise.race([doSync(uid), timeout]).finally(() => {
+    clearTimeout(timer);
+    if (running === p) running = null;
+  });
+  running = p;
+  return p;
 }
 
 async function doSync(uid) {
