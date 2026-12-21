@@ -78,6 +78,9 @@ document.addEventListener('error', async (e) => {
     urlCache.delete(`t:${img.dataset.thumb}`);
     const u = await thumbUrl(img.dataset.thumb);
     if (u) img.src = u;
+  } else if (img.dataset.barcode) {
+    const c = state.coupons.find((x) => x.id === state.view?.id);
+    if (c) { const k = barcodeKey(c); const u = barcodeCache.get(k); if (u) URL.revokeObjectURL(u); barcodeCache.delete(k); hydrateBarcode(); }
   } else if (img.closest('.prodpick')) {
     const d = state.view?.draft;
     const blob = d?.newThumb || d?.thumb;
@@ -285,7 +288,7 @@ async function detailHtml(id) {
   const trashed = c.status === 'trashed';
   const badge = u === 'none' ? '' : `<span class="dday is-${u}" style="font-size:15px;padding:3px 11px;border-width:2px">${esc(label)}</span>`;
   const barcodeBlock = c.barcodeRegion && c.imageId
-    ? `<img class="barcode-img" data-barcode="${esc(c.imageId)}" alt="쿠폰 바코드">`
+    ? `<img class="barcode-img" data-barcode="${esc(c.imageId)}" ${barcodeCache.get(barcodeKey(c)) ? `src="${barcodeCache.get(barcodeKey(c))}"` : ''} alt="쿠폰 바코드">`
     : c.barcodeValue ? '' : `<div class="t-footnote">바코드 이미지가 없어요. 번호만 있어요.</div>`;
   const actions = trashed
     ? `<div class="row-gap"><button class="btn btn-bordered btn-lg" data-action="restore-detail" data-id="${esc(c.id)}">되돌리기</button><button class="btn btn-filled btn-destructive btn-lg" data-action="purge-detail" data-id="${esc(c.id)}">바로 지우기</button></div>`
@@ -371,20 +374,56 @@ async function render() {
   hydrateBarcode();
   manageWakeLock(v?.type === 'detail');
 }
+// 저장소에서 꺼낸 원본이 읽히는지 확인하고, 못 읽으면 서버에서 다시 받아 채운다(iOS가 저장소 파일을 잃는 경우 대비)
+async function readOriginal(imageId) {
+  const row = await db.images.get(imageId);
+  if (!row) return null;
+  try {
+    const buf = await row.blob.arrayBuffer();
+    if (!buf.byteLength) throw new Error('empty');
+    return new Blob([buf], { type: row.blob.type || row.mimeType || 'image/jpeg' });
+  } catch {
+    const c = state.coupons.find((x) => x.imageId === imageId);
+    if (!state.user || !c) return null;
+    try {
+      const blob = await fb.downloadImage(state.user.uid, 'images', imageId, row.mimeType || c.imageMime || 'image/jpeg');
+      await db.images.update(imageId, { blob });
+      toast('원본 이미지를 서버에서 다시 받았어요');
+      return blob;
+    } catch { return null; }
+  }
+}
+
+// 바코드 그림은 한 번 만들면 계속 쓴다(화면이 다시 그려져도 깜빡이거나 깨지지 않게)
+const barcodeCache = new Map();
+const barcodeKey = (c) => `${c.imageId}:${JSON.stringify(c.barcodeRegion || null)}`;
+function rememberBarcode(key, url) {
+  barcodeCache.set(key, url);
+  while (barcodeCache.size > 6) { // 오래된 것부터 버린다
+    const [k, u] = barcodeCache.entries().next().value;
+    barcodeCache.delete(k); URL.revokeObjectURL(u);
+  }
+}
 async function hydrateBarcode() {
   const img = $app.querySelector('img[data-barcode]');
   if (!img) return;
   const c = state.view?.type === 'detail' ? state.coupons.find((x) => x.id === state.view.id) : null;
-  const row = await db.images.get(img.dataset.barcode);
   if (!c) return;
+  const key = barcodeKey(c);
+  const hit = barcodeCache.get(key);
+  if (hit) { if (img.getAttribute('src') !== hit) img.src = hit; return; }
+  const row = await db.images.get(img.dataset.barcode);
   if (!row) {
     // 쿠폰은 받았지만 이미지를 아직 못 받았을 때: 번호만 보여 주고 다음 동기화 때 다시 받는다
     img.replaceWith(Object.assign(document.createElement('div'), { className: 't-footnote', textContent: '바코드 이미지를 아직 못 받았어요. 번호로 쓸 수 있고, 동기화되면 이미지가 보여요.' }));
     return;
   }
-  const blob = await cropBarcode(row.blob, c.barcodeRegion).catch(() => null);
-  if (blob) img.src = URL.createObjectURL(blob);
-  else img.src = URL.createObjectURL(row.blob);
+  const src = await readOriginal(c.imageId);
+  if (!src) { img.replaceWith(Object.assign(document.createElement('div'), { className: 't-footnote', textContent: '바코드 이미지를 읽지 못했어요. 번호로 쓸 수 있어요. 설정에서 동기화하면 다시 받아요.' })); return; }
+  const blob = (await cropBarcode(src, c.barcodeRegion).catch(() => null)) || src;
+  if (barcodeCache.has(key)) { if (img.getAttribute('src') !== barcodeCache.get(key)) img.src = barcodeCache.get(key); return; } // 그 사이 다른 렌더가 만들었다
+  rememberBarcode(key, URL.createObjectURL(blob));
+  img.src = barcodeCache.get(key);
 }
 
 /* ---------- 화면 꺼짐 방지 ---------- */
@@ -663,9 +702,9 @@ document.addEventListener('click', async (e) => {
     case 'form-save': saveForm(); break;
     case 'crop': openCropFor(state.view); break;
     case 'original': {
-      const row = await db.images.get(id);
-      if (!row) break;
-      const url = URL.createObjectURL(row.blob);
+      const ob = await readOriginal(id);
+      if (!ob) { toast('원본 이미지를 읽지 못했어요'); break; }
+      const url = URL.createObjectURL(ob);
       $overlay.innerHTML = `<div class="viewer"><div class="vbar"><button class="btn btn-icon" data-action="viewer-close" aria-label="닫기">${ico('close')}</button></div><img src="${url}" alt="쿠폰 원본"></div>`;
       break;
     }
