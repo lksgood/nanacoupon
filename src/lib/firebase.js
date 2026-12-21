@@ -4,13 +4,15 @@ import { getFirestore, collection, getDocs, doc, setDoc, limit, query } from 'fi
 import { getStorage, ref, uploadBytes, getBytes, deleteObject } from 'firebase/storage';
 
 const env = import.meta.env;
+// 웹 앱 설정 값은 비밀이 아니라 화면에 그대로 들어가는 공개 값이에요(접근은 보안 규칙과 허용 목록이 막아요).
+// Variables(VITE_FIREBASE_*)로 덮어쓸 수 있어요.
 const cfg = {
-  apiKey: env.VITE_FIREBASE_API_KEY,
+  apiKey: env.VITE_FIREBASE_API_KEY || 'AIzaSyBrq3c2fW_plR1LDpLuLAn1cZpGDaWr3Os',
   authDomain: env.VITE_FIREBASE_AUTH_DOMAIN || 'nanacoupon.firebaseapp.com',
   projectId: env.VITE_FIREBASE_PROJECT_ID || 'nanacoupon',
   storageBucket: env.VITE_FIREBASE_STORAGE_BUCKET || 'nanacoupon.firebasestorage.app',
-  messagingSenderId: env.VITE_FIREBASE_MESSAGING_SENDER_ID,
-  appId: env.VITE_FIREBASE_APP_ID,
+  messagingSenderId: env.VITE_FIREBASE_MESSAGING_SENDER_ID || '719457982616',
+  appId: env.VITE_FIREBASE_APP_ID || '1:719457982616:web:961dcc61a94cc5f5d198ed',
 };
 
 // 설정 값(API 키 등)이 빠져 있으면 로그인 없이 이 기기에만 저장하는 모드로 동작한다.

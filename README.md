@@ -16,7 +16,7 @@ npm test
 npm run build
 ```
 
-Firebase 웹 앱 값은 저장소 Variables에 `VITE_FIREBASE_API_KEY`, `VITE_FIREBASE_APP_ID`, `VITE_FIREBASE_MESSAGING_SENDER_ID`로 넣어요(`.env.example` 참고).
+Firebase 웹 앱 설정은 `src/lib/firebase.js`에 기본값이 들어 있어요(공개 값). 바꾸려면 저장소 Variables `VITE_FIREBASE_*`로 덮어써요(`.env.example` 참고).
 쿠폰 캡처 같은 개인 이미지는 이 저장소에 올리지 않아요.
 
 ## 서버 설정(한 번만)
