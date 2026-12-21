@@ -69,6 +69,28 @@ async function hydrateImages(root = document) {
   }));
 }
 
+// 이미지가 깨져 보이면 한 번 다시 만들어 붙인다(iOS가 오래된 임시 주소를 버리는 경우 대비)
+document.addEventListener('error', async (e) => {
+  const img = e.target;
+  if (!(img instanceof HTMLImageElement) || img.dataset.healed) return;
+  img.dataset.healed = '1';
+  if (img.dataset.thumb) {
+    urlCache.delete(`t:${img.dataset.thumb}`);
+    const u = await thumbUrl(img.dataset.thumb);
+    if (u) img.src = u;
+  } else if (img.closest('.prodpick')) {
+    const d = state.view?.draft;
+    const blob = d?.newThumb || d?.thumb;
+    if (blob) { d.thumbUrl = URL.createObjectURL(blob); img.src = d.thumbUrl; }
+    else if (state.view?.editId) {
+      const cid = state.coupons.find((x) => x.id === state.view.editId)?.imageId;
+      urlCache.delete(`t:${cid}`);
+      const u = await thumbUrl(cid);
+      if (u) { d.thumbUrl = u; img.src = u; }
+    }
+  }
+}, true);
+
 /* ---------- 설정/데이터 로드 ---------- */
 async function loadSettings() {
   const s = state.settings;
@@ -466,7 +488,7 @@ async function saveForm() {
         patch.thumbRegion = v.draft.thumbRegion;
         patch.thumbRev = rev;
         const old = urlCache.get(`t:${cur.imageId}`);
-        if (old) { URL.revokeObjectURL(old); urlCache.delete(`t:${cur.imageId}`); }
+        if (old) urlCache.delete(`t:${cur.imageId}`); // 화면에 남은 그림이 깨지지 않게 주소는 바로 지우지 않는다
       }
       await updateCoupon(v.editId, patch);
       state.view = { type: 'detail', id: v.editId };
@@ -505,7 +527,6 @@ async function openCropFor(v) {
   const region = await pickSquare(blob, d.thumbRegion);
   if (!region) return;
   const thumb = await cropSquare(blob, region);
-  if (d.thumbUrl && d.imageBlob) URL.revokeObjectURL(d.thumbUrl);
   d.thumbRegion = region;
   d.thumbUrl = URL.createObjectURL(thumb);
   if (v.editId) d.newThumb = thumb; else d.thumb = thumb;
@@ -525,33 +546,66 @@ function pickSquare(blob, initial) {
     let x = Math.min(Math.max(0, initial?.x ?? (W - side) / 2), W - side);
     let y = Math.min(Math.max(0, initial?.y ?? 0), H - side);
     $overlay.innerHTML = `<div class="viewer cropper"><div class="vbar" style="justify-content:space-between"><button class="btn btn-plain" style="color:#fff" data-c="cancel">취소</button><span class="t-headline" style="color:#fff;align-self:center">상품 부분 고르기</span><button class="btn btn-plain" style="color:#fff" data-c="ok">적용</button></div>
-      <div class="cropstage"><div class="cropwrap"><img src="${url}" alt="쿠폰 원본" draggable="false"><div class="cropbox" role="slider" aria-label="상품 이미지 영역"></div></div></div>
-      <div class="cropctl"><span style="color:#fff;font:400 15px var(--font-body)">크기</span><input type="range" min="10" max="100" value="${Math.round((side / maxSide) * 100)}" aria-label="크기"></div></div>`;
+      <div class="cropstage"><div class="cropwrap"><img src="${url}" alt="쿠폰 원본" draggable="false"><div class="cropbox" aria-label="상품 이미지 영역"><i class="chd" data-h="nw"></i><i class="chd" data-h="ne"></i><i class="chd" data-h="sw"></i><i class="chd" data-h="se"></i></div></div></div>
+      <div class="cropctl"><span style="color:#fff;font:400 15px var(--font-body)">칸 안을 끌면 옮겨지고, 모서리 점을 끌거나 두 손가락으로 벌리면 커져요</span></div></div>`;
     const wrap = $overlay.querySelector('.cropwrap');
     const box = $overlay.querySelector('.cropbox');
-    const range = $overlay.querySelector('input[type=range]');
     const draw = () => {
       box.style.left = `${(x / W) * 100}%`; box.style.top = `${(y / H) * 100}%`;
       box.style.width = `${(side / W) * 100}%`; box.style.height = `${(side / H) * 100}%`;
     };
     draw();
-    let drag = null;
-    box.addEventListener('pointerdown', (e) => { box.setPointerCapture(e.pointerId); drag = { px: e.clientX, py: e.clientY, x, y }; });
-    box.addEventListener('pointermove', (e) => {
-      if (!drag) return;
-      const r = wrap.getBoundingClientRect();
-      x = Math.min(Math.max(0, drag.x + ((e.clientX - drag.px) / r.width) * W), W - side);
-      y = Math.min(Math.max(0, drag.y + ((e.clientY - drag.py) / r.height) * H), H - side);
+    const clampBox = () => { side = Math.min(Math.max(20, side), maxSide); x = Math.min(Math.max(0, x), W - side); y = Math.min(Math.max(0, y), H - side); };
+    // 한 손가락: 칸 안쪽을 끌면 이동, 모서리 점을 끌면 크기. 두 손가락: 벌리고 오므려 크기.
+    const ptrs = new Map();
+    let mode = null; let st = null;
+    const toImg = (e) => { const r = wrap.getBoundingClientRect(); return { px: ((e.clientX - r.left) / r.width) * W, py: ((e.clientY - r.top) / r.height) * H, k: W / r.width }; };
+    const startPinch = () => {
+      const [p1, p2] = [...ptrs.values()];
+      st = { d: Math.hypot(p1.x - p2.x, p1.y - p2.y) || 1, side, cx: x + side / 2, cy: y + side / 2 };
+      mode = 'pinch';
+    };
+    wrap.addEventListener('pointerdown', (e) => {
+      if (ptrs.size >= 2) return;
+      ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      try { wrap.setPointerCapture(e.pointerId); } catch { /* 합성 이벤트 */ }
+      if (ptrs.size === 2) { startPinch(); return; }
+      const h = e.target.closest?.('[data-h]');
+      const { px, py } = toImg(e);
+      if (h) {
+        const hx = h.dataset.h.includes('w'); const hy = h.dataset.h.includes('n');
+        mode = 'resize'; st = { ax: hx ? x + side : x, ay: hy ? y + side : y, hx, hy };
+      } else if (px >= x && px <= x + side && py >= y && py <= y + side) {
+        mode = 'move'; st = { px, py, x, y };
+      } else { mode = null; }
+    });
+    wrap.addEventListener('pointermove', (e) => {
+      const cur = ptrs.get(e.pointerId);
+      if (!cur) return;
+      cur.x = e.clientX; cur.y = e.clientY;
+      if (mode === 'pinch' && ptrs.size === 2) {
+        const [p1, p2] = [...ptrs.values()];
+        const ratio = (Math.hypot(p1.x - p2.x, p1.y - p2.y) || 1) / st.d;
+        side = st.side * ratio; clampBox();
+        x = st.cx - side / 2; y = st.cy - side / 2; clampBox();
+      } else if (mode === 'move') {
+        const { px, py } = toImg(e);
+        x = st.x + (px - st.px); y = st.y + (py - st.py); clampBox();
+      } else if (mode === 'resize') {
+        const { px, py } = toImg(e);
+        const roomX = st.hx ? st.ax : W - st.ax; const roomY = st.hy ? st.ay : H - st.ay;
+        const want = Math.max(Math.abs(px - st.ax), Math.abs(py - st.ay));
+        side = Math.min(Math.max(20, want), roomX, roomY, maxSide);
+        x = st.hx ? st.ax - side : st.ax; y = st.hy ? st.ay - side : st.ay;
+      } else return;
       draw();
     });
-    const end = () => { drag = null; };
-    box.addEventListener('pointerup', end); box.addEventListener('pointercancel', end);
-    range.addEventListener('input', () => {
-      const cx = x + side / 2; const cy = y + side / 2;
-      side = Math.max(20, (Number(range.value) / 100) * maxSide);
-      x = Math.min(Math.max(0, cx - side / 2), W - side); y = Math.min(Math.max(0, cy - side / 2), H - side);
-      draw();
-    });
+    const end = (e) => {
+      ptrs.delete(e.pointerId);
+      if (ptrs.size === 1 && mode === 'pinch') { mode = null; } // 한 손가락만 남으면 다음 터치까지 쉼
+      if (ptrs.size === 0) mode = null;
+    };
+    wrap.addEventListener('pointerup', end); wrap.addEventListener('pointercancel', end);
     $overlay.onclick = (e) => {
       const b = e.target.closest('[data-c]');
       if (!b) return;
