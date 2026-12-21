@@ -1,9 +1,9 @@
 import 'fake-indexeddb/auto';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 
-const remote = { coupons: [], images: new Map(), failDownload: false, putCalls: [] };
+const remote = { hang: false, coupons: [], images: new Map(), failDownload: false, putCalls: [] };
 vi.mock('../src/lib/firebase.js', () => ({
-  fetchRemoteCoupons: async () => remote.coupons.map((c) => ({ ...c })),
+  fetchRemoteCoupons: async () => (remote.hang ? new Promise(() => {}) : remote.coupons.map((c) => ({ ...c }))),
   putRemoteCoupon: async (_u, c) => { remote.putCalls.push(c.id); remote.coupons = remote.coupons.filter((x) => x.id !== c.id).concat([c]); },
   uploadImage: async (_u, kind, id, blob) => { remote.images.set(`${kind}:${id}`, blob); },
   downloadImage: async (_u, kind, id) => {
@@ -17,14 +17,14 @@ vi.mock('../src/lib/firebase.js', () => ({
 
 const { db } = await import('../src/lib/db.js');
 const { createCoupon, purgeCoupon } = await import('../src/lib/coupons.js');
-const { syncNow } = await import('../src/lib/syncRunner.js');
+const { syncNow, setSyncTimeout } = await import('../src/lib/syncRunner.js');
 
 const blob = (t = 'image/png') => new Blob([new Uint8Array(8)], { type: t });
 const img = () => ({ blob: blob(), thumb: blob('image/jpeg'), mimeType: 'image/png', sizeBytes: 8, width: 1, height: 1, sha256: 'h' + Math.random() });
 
 beforeEach(async () => {
   await db.coupons.clear(); await db.images.clear(); await db.settings.clear();
-  remote.coupons = []; remote.images = new Map(); remote.failDownload = false; remote.putCalls = [];
+  remote.coupons = []; remote.images = new Map(); remote.failDownload = false; remote.putCalls = []; remote.hang = false; setSyncTimeout(55000);
 });
 
 describe('동기화 실행', () => {
@@ -85,5 +85,15 @@ describe('동기화 실행', () => {
     expect(a).toBe(b);
     await a;
     expect(remote.putCalls.length).toBe(1);
+  });
+  it('서버가 멈추면 시간이 지나 오류로 끝나고, 그 뒤 동기화가 다시 된다', async () => {
+    setSyncTimeout(50);
+    remote.hang = true;
+    await expect(syncNow('u1')).rejects.toMatchObject({ code: 'timeout' });
+    remote.hang = false;
+    await createCoupon({ fields: { productName: 'a' } });
+    const r = await syncNow('u1');
+    expect(r.failed).toEqual([]);
+    expect(remote.coupons.length).toBe(1);
   });
 });
