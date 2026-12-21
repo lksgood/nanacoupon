@@ -1,6 +1,6 @@
 import { initializeApp } from 'firebase/app';
 import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult, onAuthStateChanged, signOut } from 'firebase/auth';
-import { getFirestore, collection, getDocs, doc, setDoc, deleteDoc, limit, query, where, Bytes } from 'firebase/firestore';
+import { initializeFirestore, collection, getDocs, doc, setDoc, deleteDoc, limit, query, where, Bytes } from 'firebase/firestore';
 
 const env = import.meta.env;
 // 웹 앱 설정 값은 비밀이 아니라 화면에 그대로 들어가는 공개 값이에요(접근은 보안 규칙과 허용 목록이 막아요).
@@ -21,7 +21,8 @@ let app, auth, fs;
 if (firebaseConfigured) {
   app = initializeApp(cfg);
   auth = getAuth(app);
-  fs = getFirestore(app);
+  // 사파리·일부 통신망에서 기본 연결이 멈추는 일이 있어서 자동으로 롱폴링으로 바꾸게 한다
+  fs = initializeFirestore(app, { experimentalAutoDetectLongPolling: true });
 }
 
 export function watchAuth(cb) {
