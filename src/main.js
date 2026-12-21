@@ -19,6 +19,7 @@ import { isValidPin, newSalt, hashPin, verifyPin, shouldLock, cooldownLeft, MAX_
 import { initBarcode, detectBarcode, groupDigits } from './lib/barcode.js';
 import { shrinkImage, decode, toImageData, suggestProductRegion, cropSquare, cropBarcode, sha256Hex, MAX_BYTES } from './lib/image.js';
 import * as fb from './lib/firebase.js';
+import { releases } from './lib/releaseNotes.js';
 import { syncNow, pendingCount, lastSyncAt } from './lib/syncRunner.js';
 
 const $app = document.getElementById('app');
@@ -412,7 +413,15 @@ function settingsHtml() {
       <li class="row"><span>홈 화면 앱으로 실행 중</span><span class="trail">${standalone ? '예' : '아니요'}</span></li></ul>
     <div class="section-footer">앱 아이콘을 지우면 이 폰의 쿠폰도 사라져요. 로그인해 두면 같은 구글 계정으로 다시 불러올 수 있어요.</div>
     ${state.user ? `<div class="section-header">내 데이터</div><ul class="list is-inset"><li class="row clickable" data-action="server-delete"><span style="color:var(--urgent-ink)">서버 데이터 모두 지우기<span class="sub">서버의 쿠폰·이미지를 지우고 로그아웃해요</span></span><span class="trail">${ico('chevron-right', 'ico--sm')}</span></li></ul>` : ''}
-    <div class="section-header">정보</div><ul class="list is-inset"><li class="row"><span><a href="./privacy.html">개인정보 처리방침</a></span></li><li class="row"><span>버전</span><span class="trail">시제품 0.1 · ${esc(__BUILD__)}</span></li></ul>`;
+    <div class="section-header">정보</div><ul class="list is-inset"><li class="row"><span><a href="./privacy.html">개인정보 처리방침</a></span></li><li class="row clickable" data-action="notes"><span>버전과 업데이트 노트<span class="sub">빌드 ${esc(__BUILD__)}</span></span><span class="trail">v${esc(__VERSION__)} ${ico('chevron-right', 'ico--sm')}</span></li></ul>`;
+}
+
+/* ---------- 화면: 업데이트 노트 ---------- */
+function notesHtml() {
+  const items = releases.map((r, i) => `<div class="section-header">v${esc(r.version)}${i === 0 ? ' · 현재 버전' : ''} <small>${esc(r.date)}</small></div>
+    <ul class="list is-inset"><li class="row"><span><b>${esc(r.title)}</b>${r.changes.map((c) => `<span class="sub">· ${esc(c)}</span>`).join('')}</span></li></ul>`).join('');
+  return `<div class="navbar"><button class="btn btn-icon" data-action="back" aria-label="뒤로">${ico('back')}</button><span class="nb-title">업데이트 노트</span></div>
+    <div class="section-footer">현재 버전 v${esc(__VERSION__)} · 빌드 ${esc(__BUILD__)}</div>${items || '<div class="empty"><div class="t-title3">기록이 아직 없어요</div></div>'}`;
 }
 
 /* ---------- 화면: 상세 ---------- */
@@ -496,6 +505,7 @@ async function render() {
   let tabbar = true;
   if (v?.type === 'form') { html = formHtml(v); tabbar = false; }
   else if (v?.type === 'detail') { html = await detailHtml(v.id); tabbar = false; }
+  else if (v?.type === 'notes') { html = notesHtml(); tabbar = false; }
   else if (state.tab === 'trash') html = trashHtml();
   else if (state.tab === 'settings') html = settingsHtml();
   else html = homeHtml();
@@ -899,6 +909,7 @@ document.addEventListener('click', async (e) => {
     case 'manual': closeOverlay(); state.view = { type: 'form', queue: [manualDraft()], index: 0, draft: manualDraft() }; render(); window.scrollTo(0, 0); break;
     case 'open': state.view = { type: 'detail', id }; render(); window.scrollTo(0, 0); break;
     case 'back': state.view = null; render(); break;
+    case 'notes': state.view = { type: 'notes' }; render(); window.scrollTo(0, 0); break;
     case 'clear-q': state.query = ''; render(); break;
     case 'filter': state.filter = el.dataset.f; render(); break;
     case 'fav': { const c = state.coupons.find((x) => x.id === id); await updateCoupon(id, { isFavorite: !c.isFavorite }); await afterChange(); break; }
