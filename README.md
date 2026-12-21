@@ -1,1 +1,25 @@
-# nanacoupon
+# 나나쿠폰
+
+가족용 기프티콘 보관 PWA. iPhone 홈 화면 앱 기준이에요.
+
+- 호스팅: GitHub Pages (`main`에 합치면 Actions가 빌드·배포)
+- 서버: Firebase (Auth 구글 로그인, Firestore, Storage). 가족 이메일 허용 목록으로 제한
+- 쿠폰은 먼저 기기(IndexedDB)에 저장하고, 로그인하면 자동 동기화
+- 바코드는 zxing-wasm으로 읽어요
+
+## 개발
+
+```
+npm ci
+npm run dev      # 로컬 실행 (Firebase 값이 없으면 로그인 없이 이 기기에만 저장)
+npm test
+npm run build
+```
+
+Firebase 웹 앱 값은 저장소 Variables에 `VITE_FIREBASE_API_KEY`, `VITE_FIREBASE_APP_ID`, `VITE_FIREBASE_MESSAGING_SENDER_ID`로 넣어요(`.env.example` 참고).
+쿠폰 캡처 같은 개인 이미지는 이 저장소에 올리지 않아요.
+
+## 서버 설정(한 번만)
+
+1. Firestore에 `config/allowlist` 문서를 만들고 `emails`(배열)에 허용할 구글 이메일을 넣어요.
+2. `firestore.rules`, `storage.rules`를 배포해요(콘솔에 붙여 넣거나 `FIREBASE_SERVICE_ACCOUNT` Secret을 넣으면 Actions가 배포).

@@ -1,0 +1,76 @@
+import { describe, it, expect } from 'vitest';
+import { daysLeft, urgency, formatDday, isValidDateStr, trashDaysLeft, isTrashDue, parseLooseDate, formatExpiry, DAY_MS } from '../src/lib/dates.js';
+
+const at = (y, m, d, h = 12, mi = 0) => new Date(y, m - 1, d, h, mi);
+
+describe('daysLeft 경계값', () => {
+  it('만료 당일은 0, 전날은 1, 다음날은 -1', () => {
+    expect(daysLeft('2026-12-23', at(2026, 12, 23, 0, 0))).toBe(0);
+    expect(daysLeft('2026-12-23', at(2026, 12, 23, 23, 59))).toBe(0);
+    expect(daysLeft('2026-12-23', at(2026, 12, 22, 23, 59))).toBe(1);
+    expect(daysLeft('2026-12-23', at(2026, 12, 24, 0, 0))).toBe(-1);
+  });
+  it('윤년과 월말', () => {
+    expect(daysLeft('2028-03-01', at(2028, 2, 28))).toBe(2);
+    expect(daysLeft('2027-03-01', at(2027, 2, 28))).toBe(1);
+    expect(daysLeft('2027-01-01', at(2026, 12, 31))).toBe(1);
+  });
+  it('만료일 없음·잘못된 값은 null', () => {
+    expect(daysLeft('')).toBeNull();
+    expect(daysLeft(undefined)).toBeNull();
+    expect(daysLeft('2026-13-01')).toBeNull();
+  });
+});
+
+describe('urgency / 표시', () => {
+  it('3일 이내 urgent, 7일 이내 soon, 그 밖 later, 지남 expired', () => {
+    expect(urgency(0)).toBe('urgent');
+    expect(urgency(3)).toBe('urgent');
+    expect(urgency(4)).toBe('soon');
+    expect(urgency(7)).toBe('soon');
+    expect(urgency(8)).toBe('later');
+    expect(urgency(-1)).toBe('expired');
+    expect(urgency(null)).toBe('none');
+  });
+  it('D-day 문구', () => {
+    expect(formatDday(0)).toBe('D-day');
+    expect(formatDday(12)).toBe('D-12');
+    expect(formatDday(-3)).toBe('지남');
+    expect(formatDday(null)).toBe('');
+  });
+  it('유효기간 문구와 없음', () => {
+    expect(formatExpiry('2026-12-23')).toBe('2026.12.23 (수)까지');
+    expect(formatExpiry('')).toBe('기한 없음');
+  });
+});
+
+describe('날짜 검증', () => {
+  it('실제 있는 날짜만 통과', () => {
+    expect(isValidDateStr('2028-02-29')).toBe(true);
+    expect(isValidDateStr('2027-02-29')).toBe(false);
+    expect(isValidDateStr('2026-04-31')).toBe(false);
+    expect(isValidDateStr('2026-4-1')).toBe(false);
+    expect(isValidDateStr(null)).toBe(false);
+  });
+  it('느슨한 날짜 읽기', () => {
+    expect(parseLooseDate('~2026.12.31 까지')).toBe('2026-12-31');
+    expect(parseLooseDate('2026년 12월 23일')).toBe('2026-12-23');
+    expect(parseLooseDate('2026.13.40')).toBe('');
+    expect(parseLooseDate('없음')).toBe('');
+  });
+});
+
+describe('휴지통 30일', () => {
+  const t0 = Date.UTC(2026, 11, 1);
+  it('30일 직전은 대상 아님, 정각부터 대상', () => {
+    expect(isTrashDue(t0, t0 + 30 * DAY_MS - 1)).toBe(false);
+    expect(isTrashDue(t0, t0 + 30 * DAY_MS)).toBe(true);
+    expect(isTrashDue(t0, t0 + 45 * DAY_MS)).toBe(true);
+  });
+  it('남은 일수는 올림, 0 아래로 안 내려감', () => {
+    expect(trashDaysLeft(t0, t0)).toBe(30);
+    expect(trashDaysLeft(t0, t0 + 1)).toBe(30);
+    expect(trashDaysLeft(t0, t0 + 29 * DAY_MS + 1)).toBe(1);
+    expect(trashDaysLeft(t0, t0 + 99 * DAY_MS)).toBe(0);
+  });
+});

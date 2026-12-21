@@ -1,0 +1,20 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 허용 목록: config/allowlist 문서의 emails 배열(콘솔에서 직접 만든다, 앱은 읽기·쓰기 불가)
+    function allowed() {
+      return request.auth != null
+        && request.auth.token.email_verified == true
+        && request.auth.token.email in get(/databases/$(database)/documents/config/allowlist).data.emails;
+    }
+
+    // 쿠폰은 본인 uid 경로에서만, 허용된 계정만
+    match /users/{uid}/{document=**} {
+      allow read, write: if allowed() && request.auth.uid == uid;
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
