@@ -12,6 +12,7 @@ import {
   trashCoupon, restoreCoupon, purgeCoupon, purgeExpiredTrash, listCoupons,
 } from './lib/coupons.js';
 import { daysLeft, urgency, formatDday, formatExpiry, formatShort, formatMonthDay, trashDaysLeft, isValidDateStr, parseLooseDate } from './lib/dates.js';
+import { isValidPin, newSalt, hashPin, verifyPin, shouldLock, cooldownLeft, MAX_TRIES, PIN_MIN, PIN_MAX } from './lib/lock.js';
 import { initBarcode, detectBarcode, groupDigits } from './lib/barcode.js';
 import { decode, toImageData, suggestProductRegion, cropSquare, cropBarcode, sha256Hex, MAX_BYTES } from './lib/image.js';
 import * as fb from './lib/firebase.js';
@@ -94,6 +95,76 @@ document.addEventListener('error', async (e) => {
   }
 }, true);
 
+/* ---------- 앱 잠금 ---------- */
+// 숫자판을 띄우고 PIN을 받는다. check(pin)이 {ok, msg}를 돌려주고, ok면 pin을 돌려준다. 취소하면 null.
+const $lock = document.createElement('div');
+$lock.id = 'lock'; $lock.hidden = true;
+document.body.appendChild($lock);
+function pinPad({ title, hint = '', cancelable = false, check }) {
+  return new Promise((resolve) => {
+    let pin = ''; let msg = ''; let busy = false;
+    const keys = ['1', '2', '3', '4', '5', '6', '7', '8', '9', cancelable ? 'x' : '', '0', 'b'];
+    const draw = () => {
+      $lock.hidden = false;
+      $lock.innerHTML = `<div class="lockbox"><div class="t-title2">${esc(title)}</div><div class="t-footnote">${esc(msg || hint)}</div>
+        <div class="pindots" aria-label="입력한 자리 ${pin.length}">${Array.from({ length: PIN_MAX }, (_, i) => `<i class="${i < pin.length ? 'on' : ''}${i >= PIN_MIN ? ' opt' : ''}"></i>`).join('')}</div>
+        <div class="pinpad">${keys.map((k) => k === '' ? '<span></span>' : `<button data-k="${k}" aria-label="${k === 'b' ? '지우기' : k === 'x' ? '취소' : k}">${k === 'b' ? '⌫' : k === 'x' ? '취소' : k}</button>`).join('')}</div>
+        <button class="btn btn-filled btn-lg btn-block" data-k="ok" ${pin.length >= PIN_MIN && !busy ? '' : 'disabled'}>확인</button></div>`;
+    };
+    const finish = (v) => { $lock.hidden = true; $lock.innerHTML = ''; $lock.onclick = null; resolve(v); };
+    const submit = async () => {
+      if (pin.length < PIN_MIN || busy) return;
+      busy = true; draw();
+      const r = await check(pin);
+      busy = false;
+      if (r.ok) { finish(pin); return; }
+      pin = ''; msg = r.msg || ''; draw();
+    };
+    $lock.onclick = (e) => {
+      const k = e.target.closest('[data-k]')?.dataset.k;
+      if (!k || busy) return;
+      if (k === 'x') { finish(null); return; }
+      if (k === 'ok') { submit(); return; }
+      if (k === 'b') pin = pin.slice(0, -1);
+      else if (pin.length < PIN_MAX) pin += k;
+      msg = ''; draw();
+    };
+    draw();
+  });
+}
+let lockTries = 0; let lockFailAt = null; let lockOpen = false;
+async function lockNow() {
+  if (!state.settings.lockHash || lockOpen) return;
+  lockOpen = true;
+  await pinPad({
+    title: '나나쿠폰', hint: 'PIN을 눌러 주세요',
+    check: async (pin) => {
+      const left = cooldownLeft(lockTries, lockFailAt, Date.now());
+      if (left > 0) return { ok: false, msg: `${Math.ceil(left / 1000)}초 뒤에 다시 해 보세요` };
+      if (await verifyPin(pin, state.settings.lockSalt, state.settings.lockHash)) { lockTries = 0; lockFailAt = null; return { ok: true }; }
+      lockTries += 1; lockFailAt = Date.now();
+      return { ok: false, msg: lockTries >= MAX_TRIES ? '여러 번 틀렸어요. 잠시 뒤에 해 보세요' : 'PIN이 달라요' };
+    },
+  });
+  lockOpen = false;
+}
+async function verifyCurrentPin(title) {
+  return pinPad({ title, hint: '지금 쓰는 PIN을 눌러 주세요', cancelable: true,
+    check: async (pin) => (await verifyPin(pin, state.settings.lockSalt, state.settings.lockHash)) ? { ok: true } : { ok: false, msg: 'PIN이 달라요' } });
+}
+async function setNewPin() {
+  const first = await pinPad({ title: '새 PIN', hint: `숫자 ${PIN_MIN}~${PIN_MAX}자리`, cancelable: true, check: async (pin) => isValidPin(pin) ? { ok: true } : { ok: false, msg: `숫자 ${PIN_MIN}~${PIN_MAX}자리로 정해 주세요` } });
+  if (!first) return false;
+  const again = await pinPad({ title: 'PIN 한 번 더', hint: '같은 PIN을 다시 눌러 주세요', cancelable: true, check: async (pin) => pin === first ? { ok: true } : { ok: false, msg: '처음 누른 PIN과 달라요' } });
+  if (!again) return false;
+  const salt = newSalt();
+  state.settings.lockSalt = salt; state.settings.lockHash = await hashPin(first, salt);
+  await setSetting('lockSalt', salt); await setSetting('lockHash', state.settings.lockHash);
+  return true;
+}
+const LOCK_DELAYS = [[0, '바로'], [60, '1분 뒤'], [300, '5분 뒤'], [1800, '30분 뒤']];
+let hiddenAt = null;
+
 /* ---------- 설정/데이터 로드 ---------- */
 async function loadSettings() {
   const s = state.settings;
@@ -101,6 +172,9 @@ async function loadSettings() {
   s.showFav = await getSetting('showFav', true);
   s.showExp = await getSetting('showExp', true);
   s.expFirst = await getSetting('expFirst', false);
+  s.lockHash = await getSetting('lockHash', '');
+  s.lockSalt = await getSetting('lockSalt', '');
+  s.lockDelay = await getSetting('lockDelay', 60); // 초
   state.lastSync = await lastSyncAt();
 }
 async function reload() {
@@ -272,6 +346,12 @@ function settingsHtml() {
     <div class="section-header">만료 임박</div><ul class="list is-inset"><li class="row"><span>임박 기준</span><span class="trail"><div class="stepper"><button data-action="thr" data-d="-1" aria-label="빼기">${ico('minus', 'ico--sm')}</button><span class="val">${s.threshold}일</span><button data-action="thr" data-d="1" aria-label="더하기">${ico('plus', 'ico--sm')}</button></div></span></li></ul>
     <div class="section-header">홈 화면</div><ul class="list is-inset">${toggleRow('showFav', '즐겨찾기 보이기', s.showFav)}${toggleRow('showExp', '만료 임박 보이기', s.showExp)}${toggleRow('expFirst', '만료 임박을 위에 두기', s.expFirst)}</ul>
     <div class="section-footer">숨겨도 쿠폰은 전체 목록에 그대로 있어요. 이 설정은 이 폰에만 적용돼요.</div>
+    <div class="section-header">앱 잠금</div><ul class="list is-inset">${s.lockHash
+      ? `<li class="row clickable" data-action="lock-delay"><span>잠그는 시점<span class="sub">앱을 나갔다 돌아왔을 때</span></span><span class="trail">${esc((LOCK_DELAYS.find((d) => d[0] === s.lockDelay) || LOCK_DELAYS[1])[1])}</span></li>
+         <li class="row clickable" data-action="lock-change"><span>PIN 바꾸기</span><span class="trail">${ico('chevron-right', 'ico--sm')}</span></li>
+         <li class="row clickable" data-action="lock-off"><span>앱 잠금 끄기</span><span class="trail">${ico('chevron-right', 'ico--sm')}</span></li>`
+      : `<li class="row clickable" data-action="lock-on"><span>앱 잠금 켜기<span class="sub">PIN ${PIN_MIN}~${PIN_MAX}자리</span></span><span class="trail">${ico('chevron-right', 'ico--sm')}</span></li>`}</ul>
+    <div class="section-footer">화면을 가리는 잠금이에요. 폰에 저장된 이미지 파일 자체를 암호화하지는 않아요. PIN을 잊으면 앱을 지우고 다시 로그인해야 해요.</div>
     <div class="section-header">저장 공간</div><ul class="list is-inset">
       <li class="row"><span>앱 데이터 보호<span class="sub">${state.persisted === true ? '켜짐 (브라우저가 함부로 지우지 않아요)' : state.persisted === false ? '꺼짐 (공간이 부족하면 지워질 수 있어요)' : '확인 중'}</span></span></li>
       <li class="row"><span>사용량</span><span class="trail">${used}</span></li>
@@ -777,6 +857,19 @@ document.addEventListener('click', async (e) => {
       break;
     }
     case 'toggle': { const k = el.dataset.key; state.settings[k] = !state.settings[k]; await setSetting(k, state.settings[k]); render(); break; }
+    case 'lock-on': if (await setNewPin()) { toast('앱 잠금을 켰어요'); render(); } break;
+    case 'lock-change': if (await verifyCurrentPin('PIN 바꾸기') && await setNewPin()) { toast('PIN을 바꿨어요'); render(); } break;
+    case 'lock-off':
+      if (await verifyCurrentPin('앱 잠금 끄기')) {
+        state.settings.lockHash = ''; state.settings.lockSalt = ''; await setSetting('lockHash', ''); await setSetting('lockSalt', '');
+        toast('앱 잠금을 껐어요'); render();
+      }
+      break;
+    case 'lock-delay': {
+      const i = LOCK_DELAYS.findIndex((d) => d[0] === state.settings.lockDelay);
+      state.settings.lockDelay = LOCK_DELAYS[(i + 1) % LOCK_DELAYS.length][0];
+      await setSetting('lockDelay', state.settings.lockDelay); render(); break;
+    }
     case 'thr': { const n = Math.min(30, Math.max(1, state.settings.threshold + Number(el.dataset.d))); state.settings.threshold = n; await setSetting('threshold', n); render(); break; }
     case 'login': doLogin(); break;
     case 'logout':
@@ -838,11 +931,17 @@ async function boot() {
     state.usage = await navigator.storage?.estimate?.();
   } catch { /* 지원 안 함 */ }
   await loadSettings();
+  lockNow(); // 켜 둔 경우 시작하자마자 잠금 화면
   try { await purgeExpiredTrash(); } catch (e) { console.warn(e); }
   await reload();
 
   window.addEventListener('online', () => runSync());
   document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') hiddenAt = Date.now();
+    if (document.visibilityState === 'visible') {
+      if (state.settings.lockHash && shouldLock(hiddenAt, Date.now(), state.settings.lockDelay)) lockNow();
+      hiddenAt = null;
+    }
     if (document.visibilityState === 'visible') { runSync(); if (state.view?.type === 'detail') manageWakeLock(true); }
   });
 

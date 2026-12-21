@@ -113,3 +113,15 @@ input[type=date]{min-height:30px;font:400 16px var(--font-body)}
 .bcnum{font:400 clamp(24px,7vw,56px) var(--font-body);letter-spacing:.12em;color:#000}
 .bchint{font:400 14px var(--font-body);color:#777}
 .barcode-img{cursor:zoom-in}
+
+/* 앱 잠금 */
+#lock{position:fixed;inset:0;z-index:200;background:var(--bg,#F0E8FF);display:flex;align-items:center;justify-content:center;overflow:auto}
+#lock[hidden]{display:none}
+.lockbox{width:100%;max-width:340px;padding:24px 20px calc(24px + var(--safe-bottom));display:flex;flex-direction:column;align-items:center;gap:16px;text-align:center}
+.pindots{display:flex;gap:12px;height:20px;align-items:center}
+.pindots i{width:16px;height:16px;border-radius:50%;border:2px solid var(--ink);background:transparent}
+.pindots i.on{background:var(--ink)}
+.pindots i.opt{width:12px;height:12px;opacity:.6}
+.pinpad{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;width:100%}
+.pinpad button{height:64px;border-radius:var(--r-lg);border:var(--outline);background:#fff;font:400 26px var(--font-display);color:var(--ink)}
+.pinpad button:active{background:var(--box-lemon)}
