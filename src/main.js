@@ -32,6 +32,7 @@ const state = {
   gate: 'loading', // loading | login | denied | app
   syncing: false,
   syncError: '',
+  imagesPending: 0,
   lastSync: null,
   pending: 0,
   persisted: null,
@@ -106,6 +107,7 @@ async function runSync(manual = false) {
   render();
   try {
     const r = await withTimeout(syncNow(state.user.uid), 60000);
+    state.imagesPending = r.pendingImages || 0;
     if (r.failed?.length) state.syncError = `${r.failed.length}건을 동기화하지 못했어요 (${r.failed[0].error})`;
     if (manual) toast(r.failed?.length ? '일부를 동기화하지 못했어요' : `동기화했어요 (받기 ${r.pulled}, 올리기 ${r.pushed})`);
   } catch (e) {
@@ -231,6 +233,7 @@ function settingsHtml() {
     : state.user
       ? `<li class="row"><span>${esc(state.user.email)}<span class="sub">${state.syncing ? '동기화 중…' : state.syncError ? esc(state.syncError) : state.lastSync ? '마지막 동기화 ' + new Date(state.lastSync).toLocaleString('ko-KR') : '아직 동기화 전'}</span></span></li>
          <li class="row"><span>아직 올리지 않은 변경</span><span class="trail">${state.pending}건</span></li>
+         ${state.imagesPending ? `<li class="row"><span>이미지를 아직 못 받은 쿠폰<span class="sub">다른 폰에서 올리면 받아져요. 필요 없으면 지워도 돼요.</span></span><span class="trail">${state.imagesPending}개</span></li>` : ''}
          <li class="row clickable" data-action="sync"><span>지금 동기화</span><span class="trail">${ico('chevron-right', 'ico--sm')}</span></li>
          <li class="row clickable" data-action="logout"><span style="color:var(--urgent-ink)">로그아웃</span></li>`
       : `<li class="row clickable" data-action="login"><span>구글로 로그인</span><span class="trail">${ico('chevron-right', 'ico--sm')}</span></li>`;
