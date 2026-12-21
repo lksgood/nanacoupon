@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { daysLeft, urgency, formatDday, isValidDateStr, trashDaysLeft, isTrashDue, parseLooseDate, formatExpiry, DAY_MS } from '../src/lib/dates.js';
+import { daysLeft, urgency, formatDday, isValidDateStr, trashDaysLeft, isTrashDue, parseLooseDate, formatExpiry, formatMonthDay, DAY_MS } from '../src/lib/dates.js';
 
 const at = (y, m, d, h = 12, mi = 0) => new Date(y, m - 1, d, h, mi);
 
@@ -73,4 +73,9 @@ describe('휴지통 30일', () => {
     expect(trashDaysLeft(t0, t0 + 29 * DAY_MS + 1)).toBe(1);
     expect(trashDaysLeft(t0, t0 + 99 * DAY_MS)).toBe(0);
   });
+});
+
+describe('휴지통 날짜 표기', () => {
+  it('월.일 (요일)', () => { expect(formatMonthDay(new Date(2026, 11, 21, 10).getTime())).toBe('12.21 (월)'); });
+  it('값이 없으면 빈 문자열', () => { expect(formatMonthDay(undefined)).toBe(''); expect(formatMonthDay(NaN)).toBe(''); });
 });
