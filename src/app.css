@@ -97,3 +97,11 @@ input[type=date]{min-height:30px;font:400 16px var(--font-body)}
 .tbadge.is-used{background:var(--box-mint)}
 .tbadge.is-del{background:var(--box-pink)}
 .tbadge .ico{width:14px;height:14px}
+
+/* 상품 칸 손잡이와 터치 */
+.cropwrap{touch-action:none}
+.cropbox{touch-action:none}
+.cropbox .chd{position:absolute;width:26px;height:26px;background:var(--box-lemon);border:2px solid var(--ink);border-radius:50%;touch-action:none}
+.cropbox .chd[data-h=nw]{left:-13px;top:-13px}.cropbox .chd[data-h=ne]{right:-13px;top:-13px}
+.cropbox .chd[data-h=sw]{left:-13px;bottom:-13px}.cropbox .chd[data-h=se]{right:-13px;bottom:-13px}
+.cropctl span{text-align:center;display:block}
