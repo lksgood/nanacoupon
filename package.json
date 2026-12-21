@@ -1,6 +1,6 @@
 {
   "name": "nanacoupon",
-  "version": "0.5.1",
+  "version": "0.5.2",
   "private": true,
   "type": "module",
   "scripts": {
@@ -20,6 +20,7 @@
   "devDependencies": {
     "bwip-js": "^4.11.4",
     "fake-indexeddb": "^6.2.9",
+    "jsdom": "^31.3.0",
     "pngjs": "^7.0.0",
     "sharp": "^0.35.6",
     "vite": "^8.4.5",

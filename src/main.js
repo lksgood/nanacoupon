@@ -15,6 +15,7 @@ import { daysLeft, urgency, formatDday, formatExpiry, formatShort, formatMonthDa
 import { recognizeText } from './lib/ocr.js';
 import { parseCoupon } from './lib/ocrParse.js';
 import { decideOwner } from './lib/account.js';
+import { pinPad as pinPadImpl } from './lib/pinpad.js';
 import { isValidPin, newSalt, hashPin, verifyPin, shouldLock, cooldownLeft, MAX_TRIES, PIN_MIN, PIN_MAX } from './lib/lock.js';
 import { initBarcode, detectBarcode, groupDigits } from './lib/barcode.js';
 import { shrinkImage, decode, toImageData, suggestProductRegion, cropSquare, cropBarcode, sha256Hex, MAX_BYTES } from './lib/image.js';
@@ -104,38 +105,8 @@ document.addEventListener('error', async (e) => {
 const $lock = document.createElement('div');
 $lock.id = 'lock'; $lock.hidden = true;
 document.body.appendChild($lock);
-function pinPad({ title, hint = '', cancelable = false, check }) {
-  return new Promise((resolve) => {
-    let pin = ''; let msg = ''; let busy = false;
-    const keys = ['1', '2', '3', '4', '5', '6', '7', '8', '9', cancelable ? 'x' : '', '0', 'b'];
-    const draw = () => {
-      $lock.hidden = false;
-      $lock.innerHTML = `<div class="lockbox"><div class="t-title2">${esc(title)}</div><div class="t-footnote">${esc(msg || hint)}</div>
-        <div class="pindots" aria-label="입력한 자리 ${pin.length}">${Array.from({ length: PIN_MAX }, (_, i) => `<i class="${i < pin.length ? 'on' : ''}${i >= PIN_MIN ? ' opt' : ''}"></i>`).join('')}</div>
-        <div class="pinpad">${keys.map((k) => k === '' ? '<span></span>' : `<button data-k="${k}" aria-label="${k === 'b' ? '지우기' : k === 'x' ? '취소' : k}">${k === 'b' ? '⌫' : k === 'x' ? '취소' : k}</button>`).join('')}</div>
-        <button class="btn btn-filled btn-lg btn-block" data-k="ok" ${pin.length >= PIN_MIN && !busy ? '' : 'disabled'}>확인</button></div>`;
-    };
-    const finish = (v) => { $lock.hidden = true; $lock.innerHTML = ''; $lock.onclick = null; resolve(v); };
-    const submit = async () => {
-      if (pin.length < PIN_MIN || busy) return;
-      busy = true; draw();
-      const r = await check(pin);
-      busy = false;
-      if (r.ok) { finish(pin); return; }
-      pin = ''; msg = r.msg || ''; draw();
-    };
-    $lock.onclick = (e) => {
-      const k = e.target.closest('[data-k]')?.dataset.k;
-      if (!k || busy) return;
-      if (k === 'x') { finish(null); return; }
-      if (k === 'ok') { submit(); return; }
-      if (k === 'b') pin = pin.slice(0, -1);
-      else if (pin.length < PIN_MAX) pin += k;
-      msg = ''; draw();
-    };
-    draw();
-  });
-}
+const pinPad = (opts) => pinPadImpl({ root: $lock, min: PIN_MIN, max: PIN_MAX, ...opts });
+
 let lockTries = 0; let lockFailAt = null; let lockOpen = false;
 async function lockNow() {
   if (!state.settings.lockHash || lockOpen) return;
@@ -298,7 +269,8 @@ function installBanner() {
   return `<div class="card banner" style="background:var(--box-lemon)"><div class="t-headline">홈 화면에 추가해 주세요</div>
     <div class="t-footnote" style="color:var(--ink)">Safari 공유 버튼에서 "홈 화면에 추가"를 누르고, 그 아이콘으로 열어야 쿠폰이 안전하게 저장돼요. 브라우저 탭에서는 쿠폰을 등록하지 말아 주세요.</div></div>`;
 }
-function homeHtml() {
+// 검색칸 아래 영역. 글자를 칠 때는 입력칸을 그대로 두고 이 부분만 다시 그려요(한글 조합이 끊기지 않게).
+function homeBodyHtml() {
   const s = state.settings;
   const active = state.coupons.filter((c) => c.status === 'active').sort((a, b) => compareByExpiry(a, b));
   const q = state.query;
@@ -314,14 +286,18 @@ function homeHtml() {
   const top = s.expFirst ? expSec + favSec : favSec + expSec;
   const syncNote = state.user && (state.syncError || state.pending)
     ? `<div class="t-caption1 pad" style="margin-top:6px">${state.syncError ? ico('alert', 'ico--sm') + ' 동기화 필요' : `올리지 않은 변경 ${state.pending}건`}</div>` : '';
-  return `<div class="navbar is-large"><span class="nb-title">나나쿠폰</span></div>
-    ${installBanner()}
-    <div class="pad"><label class="searchbar">${ico('search', 'ico--sm')}<input id="q" type="search" placeholder="쿠폰 이름, 가게 이름으로 찾기" aria-label="쿠폰 검색" value="${esc(q)}" autocomplete="off">${q ? `<button class="btn btn-plain" data-action="clear-q" aria-label="지우기" style="min-height:32px">${ico('close', 'ico--sm')}</button>` : ''}</label></div>
-    ${syncNote}
+  return `${syncNote}
     ${top}
     <div class="section-header">전체 쿠폰<span class="aside">${list.length}개</span></div>
     <div class="pad"><div class="segmented" role="tablist"><button class="seg" role="tab" data-action="filter" data-f="all" aria-selected="${state.filter === 'all'}">전체</button><button class="seg" role="tab" data-action="filter" data-f="soon" aria-selected="${state.filter === 'soon'}">임박</button></div></div>
     <div class="pad mt stack">${list.length ? list.map(couponBoxHtml).join('') : emptyHtml(searching, active.length)}</div>`;
+}
+function homeHtml() {
+  const q = state.query;
+  return `<div class="navbar is-large"><span class="nb-title">나나쿠폰</span></div>
+    ${installBanner()}
+    <div class="pad"><label class="searchbar">${ico('search', 'ico--sm')}<input id="q" type="search" placeholder="쿠폰 이름, 가게 이름으로 찾기" aria-label="쿠폰 검색" value="${esc(q)}" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="search"><button class="btn btn-plain${q ? '' : ' hidden'}" id="q-clear" data-action="clear-q" aria-label="지우기" style="min-height:32px">${ico('close', 'ico--sm')}</button></label></div>
+    <div id="homebody">${homeBodyHtml()}</div>`;
 }
 function emptyHtml(searching, total) {
   if (searching) return `<div class="empty"><div class="t-title3">찾는 쿠폰이 없어요</div><div class="t-footnote">다른 이름으로 찾아 보세요.</div></div>`;
@@ -487,7 +463,9 @@ function centerScreen(inner) {
   $app.innerHTML = `<div class="center-screen">${inner}</div>`;
 }
 let renderSeq = 0;
+let composing = false; let renderAfterCompose = false;
 async function render() {
+  if (composing) { renderAfterCompose = true; return; } // 한글을 조합하는 동안은 화면을 갈아끼우지 않는다
   const seq = ++renderSeq;
   if (state.gate === 'loading') return centerScreen('<div class="spinner" role="status" aria-label="불러오는 중"></div>');
   if (state.gate === 'login') {
@@ -893,8 +871,25 @@ function pickRect(blob, initial, mode0) {
 }
 
 /* ---------- 이벤트 ---------- */
+// 검색: 입력칸은 그대로 두고 아래 목록만 바꾼다(입력칸을 새로 그리면 iOS 한글 조합이 끊겨 자모가 따로 찍혀요)
+function applyQuery(value) {
+  state.query = value;
+  const body = document.getElementById('homebody');
+  if (!body) { render(); return; }
+  body.innerHTML = homeBodyHtml();
+  document.getElementById('q-clear')?.classList.toggle('hidden', !value);
+  hydrateImages(body);
+}
+document.addEventListener('compositionstart', (e) => { if (e.target.id === 'q') composing = true; });
+document.addEventListener('focusout', (e) => { if (e.target.id === 'q' && composing) { composing = false; if (renderAfterCompose) { renderAfterCompose = false; render(); } } });
+document.addEventListener('compositionend', (e) => {
+  if (e.target.id !== 'q') return;
+  composing = false;
+  applyQuery(e.target.value);
+  if (renderAfterCompose) { renderAfterCompose = false; render(); }
+});
 document.addEventListener('input', (e) => {
-  if (e.target.id === 'q') { state.query = e.target.value; render(); }
+  if (e.target.id === 'q') applyQuery(e.target.value);
 });
 document.addEventListener('click', async (e) => {
   const el = e.target.closest('[data-action]');
@@ -910,7 +905,7 @@ document.addEventListener('click', async (e) => {
     case 'open': state.view = { type: 'detail', id }; render(); window.scrollTo(0, 0); break;
     case 'back': state.view = null; render(); break;
     case 'notes': state.view = { type: 'notes' }; render(); window.scrollTo(0, 0); break;
-    case 'clear-q': state.query = ''; render(); break;
+    case 'clear-q': { const qi = document.getElementById('q'); if (qi) { qi.value = ''; qi.focus(); } applyQuery(''); break; }
     case 'filter': state.filter = el.dataset.f; render(); break;
     case 'fav': { const c = state.coupons.find((x) => x.id === id); await updateCoupon(id, { isFavorite: !c.isFavorite }); await afterChange(); break; }
     case 'used':
