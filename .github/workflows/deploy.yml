@@ -29,6 +29,7 @@ jobs:
           VITE_FIREBASE_API_KEY: ${{ vars.VITE_FIREBASE_API_KEY }}
           VITE_FIREBASE_APP_ID: ${{ vars.VITE_FIREBASE_APP_ID }}
           VITE_FIREBASE_MESSAGING_SENDER_ID: ${{ vars.VITE_FIREBASE_MESSAGING_SENDER_ID }}
+          VITE_FIREBASE_VAPID_KEY: ${{ vars.VITE_FIREBASE_VAPID_KEY }}
       - name: SPA 새로고침 대비 404.html
         if: github.ref == 'refs/heads/main'
         run: cp dist/index.html dist/404.html
@@ -65,6 +66,12 @@ jobs:
         run: |
           echo "$SA" > "$RUNNER_TEMP/sa.json"
           GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/sa.json" npx --yes firebase-tools@latest deploy --only firestore:rules,storage --project nanacoupon --non-interactive
+      - name: 알림 서버 함수 배포
+        if: env.SA != ''
+        continue-on-error: true
+        run: |
+          npm --prefix functions install --no-audit --no-fund
+          GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/sa.json" npx --yes firebase-tools@latest deploy --only functions --project nanacoupon --non-interactive
       - name: 건너뜀 안내
         if: env.SA == ''
         run: echo "FIREBASE_SERVICE_ACCOUNT Secret이 없어서 보안 규칙 배포는 건너뛰었어요."

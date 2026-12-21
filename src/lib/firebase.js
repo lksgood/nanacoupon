@@ -1,5 +1,6 @@
 import { initializeApp } from 'firebase/app';
 import { getAuth, deleteUser, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult, onAuthStateChanged, signOut } from 'firebase/auth';
+import { getMessaging, getToken, deleteToken, isSupported } from 'firebase/messaging';
 import { initializeFirestore, collection, getDocs, doc, setDoc, deleteDoc, limit, query, where, Bytes } from 'firebase/firestore';
 
 const env = import.meta.env;
@@ -58,7 +59,8 @@ async function deleteCollection(col) {
 export async function deleteAllUserData(uid) {
   const a = await deleteCollection(collection(fs, 'users', uid, 'coupons'));
   const b = await deleteCollection(collection(fs, 'users', uid, 'imgdata'));
-  return a + b;
+  const c = await deleteCollection(collection(fs, 'users', uid, 'devices'));
+  return a + b + c;
 }
 // 로그인 기록(계정)까지 지운다. 로그인한 지 오래되면 다시 로그인하라는 오류가 나서 false를 돌려준다.
 export async function deleteAuthUser() {
@@ -108,4 +110,35 @@ export async function downloadImage(uid, kind, id, type) {
 export async function deleteImage(uid, kind, id) {
   const snap = await getDocs(query(chunkCol(uid), where('imageId', '==', id)));
   await Promise.all(snap.docs.filter((d) => d.data().kind === kind).map((d) => deleteDoc(d.ref)));
+}
+
+// ---- 만료 알림(웹 푸시) ----
+// 푸시 인증 키(VAPID)는 Firebase 콘솔 > 프로젝트 설정 > 클라우드 메시징 > 웹 푸시 인증서에서 만든 공개 키예요.
+const VAPID = env.VITE_FIREBASE_VAPID_KEY || '';
+export const pushKeyReady = !!VAPID;
+
+export async function pushSupported() {
+  try { return !!VAPID && 'serviceWorker' in navigator && 'Notification' in window && (await isSupported()); } catch { return false; }
+}
+const deviceDoc = (uid, token) => doc(fs, 'users', uid, 'devices', token);
+
+// 알림 권한을 받고 이 기기를 서버에 등록한다. 돌려주는 값: { token } 또는 { error }
+export async function enablePush(uid, { hour, threshold }) {
+  if (!(await pushSupported())) return { error: 'unsupported' };
+  const perm = await Notification.requestPermission();
+  if (perm !== 'granted') return { error: 'denied' };
+  const reg = await navigator.serviceWorker.ready;
+  const token = await getToken(getMessaging(app), { vapidKey: VAPID, serviceWorkerRegistration: reg });
+  if (!token) return { error: 'no-token' };
+  const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'Asia/Seoul';
+  await setDoc(deviceDoc(uid, token), { token, enabled: true, hour, threshold, timeZone, updatedAt: Date.now() });
+  return { token };
+}
+export function updatePush(uid, token, { hour, threshold }) {
+  const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'Asia/Seoul';
+  return setDoc(deviceDoc(uid, token), { token, enabled: true, hour, threshold, timeZone, updatedAt: Date.now() });
+}
+export async function disablePush(uid, token) {
+  try { if (token) await deleteDoc(deviceDoc(uid, token)); } catch { /* 이미 없음 */ }
+  try { await deleteToken(getMessaging(app)); } catch { /* 이미 없음 */ }
 }

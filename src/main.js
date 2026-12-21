@@ -176,6 +176,9 @@ async function loadSettings() {
   s.lockHash = await getSetting('lockHash', '');
   s.lockSalt = await getSetting('lockSalt', '');
   s.lockDelay = await getSetting('lockDelay', 60); // 초
+  s.notifOn = await getSetting('notifOn', false);
+  s.notifHour = await getSetting('notifHour', 9);
+  s.pushToken = await getSetting('pushToken', '');
   state.lastSync = await lastSyncAt();
 }
 async function reload() {
@@ -326,6 +329,38 @@ function trashHtml() {
 }
 
 /* ---------- 화면: 설정 ---------- */
+function notifSection(s, standalone) {
+  let body;
+  if (!fb.pushKeyReady) body = `<li class="row"><span>만료 알림<span class="sub">서버 준비가 끝나면 켤 수 있어요</span></span></li>`;
+  else if (!standalone) body = `<li class="row"><span>만료 알림<span class="sub">홈 화면에 추가한 앱에서만 켤 수 있어요</span></span></li>`;
+  else body = `${toggleRow('notifOn', '이 폰에서 알림 받기', s.notifOn)}
+    <li class="row"><span>알림 시각</span><span class="trail"><div class="stepper"><button data-action="notif-hour" data-d="-1" aria-label="한 시간 일찍">${ico('minus', 'ico--sm')}</button><span class="val">${s.notifHour < 12 ? '오전' : '오후'} ${s.notifHour % 12 === 0 ? 12 : s.notifHour % 12}시</span><button data-action="notif-hour" data-d="1" aria-label="한 시간 늦게">${ico('plus', 'ico--sm')}</button></div></span></li>`;
+  return `<div class="section-header">만료 알림</div><ul class="list is-inset">${body}</ul>
+    <div class="section-footer">만료 ${s.threshold}일 전과 만료 당일, 정한 시각에 알려요. 알림을 켠 폰마다 따로 정해요. 알림 기준 일수는 위의 임박 기준을 따라가요.</div>`;
+}
+async function setPush(on) {
+  const s = state.settings;
+  if (on) {
+    const r = await fb.enablePush(state.user.uid, { hour: s.notifHour, threshold: s.threshold });
+    if (r.error) {
+      toast(r.error === 'denied' ? '알림이 막혀 있어요. 설정 앱에서 나나쿠폰 알림을 허용해 주세요' : r.error === 'unsupported' ? '이 환경에서는 알림을 켤 수 없어요' : '알림을 켜지 못했어요');
+      return;
+    }
+    s.notifOn = true; s.pushToken = r.token;
+    await setSetting('notifOn', true); await setSetting('pushToken', r.token);
+    toast('알림을 켰어요');
+  } else {
+    await fb.disablePush(state.user.uid, s.pushToken);
+    s.notifOn = false; s.pushToken = '';
+    await setSetting('notifOn', false); await setSetting('pushToken', '');
+    toast('알림을 껐어요');
+  }
+}
+async function syncPushSettings() {
+  const s = state.settings;
+  if (!s.notifOn || !s.pushToken || !state.user) return;
+  try { await fb.updatePush(state.user.uid, s.pushToken, { hour: s.notifHour, threshold: s.threshold }); } catch (e) { console.warn('push update', e); }
+}
 function toggleRow(key, label, on) {
   return `<li class="row"><span>${esc(label)}</span><span class="trail"><button class="toggle" role="switch" aria-checked="${on}" aria-label="${esc(label)}" data-action="toggle" data-key="${key}"></button></span></li>`;
 }
@@ -347,6 +382,7 @@ function settingsHtml() {
     <div class="section-header">만료 임박</div><ul class="list is-inset"><li class="row"><span>임박 기준</span><span class="trail"><div class="stepper"><button data-action="thr" data-d="-1" aria-label="빼기">${ico('minus', 'ico--sm')}</button><span class="val">${s.threshold}일</span><button data-action="thr" data-d="1" aria-label="더하기">${ico('plus', 'ico--sm')}</button></div></span></li></ul>
     <div class="section-header">홈 화면</div><ul class="list is-inset">${toggleRow('showFav', '즐겨찾기 보이기', s.showFav)}${toggleRow('showExp', '만료 임박 보이기', s.showExp)}${toggleRow('expFirst', '만료 임박을 위에 두기', s.expFirst)}</ul>
     <div class="section-footer">숨겨도 쿠폰은 전체 목록에 그대로 있어요. 이 설정은 이 폰에만 적용돼요.</div>
+    ${state.user ? notifSection(s, standalone) : ''}
     <div class="section-header">앱 잠금</div><ul class="list is-inset">${s.lockHash
       ? `<li class="row clickable" data-action="lock-delay"><span>잠그는 시점<span class="sub">앱을 나갔다 돌아왔을 때</span></span><span class="trail">${esc((LOCK_DELAYS.find((d) => d[0] === s.lockDelay) || LOCK_DELAYS[1])[1])}</span></li>
          <li class="row clickable" data-action="lock-change"><span>PIN 바꾸기</span><span class="trail">${ico('chevron-right', 'ico--sm')}</span></li>
@@ -872,7 +908,9 @@ document.addEventListener('click', async (e) => {
       await afterChange();
       break;
     }
-    case 'toggle': { const k = el.dataset.key; state.settings[k] = !state.settings[k]; await setSetting(k, state.settings[k]); render(); break; }
+    case 'toggle': {
+      if (el.dataset.key === 'notifOn') { await setPush(!state.settings.notifOn); render(); break; }
+      const k = el.dataset.key; state.settings[k] = !state.settings[k]; await setSetting(k, state.settings[k]); render(); break; }
     case 'lock-on': if (await setNewPin()) { toast('앱 잠금을 켰어요'); render(); } break;
     case 'lock-change': if (await verifyCurrentPin('PIN 바꾸기') && await setNewPin()) { toast('PIN을 바꿨어요'); render(); } break;
     case 'lock-off':
@@ -886,11 +924,13 @@ document.addEventListener('click', async (e) => {
       state.settings.lockDelay = LOCK_DELAYS[(i + 1) % LOCK_DELAYS.length][0];
       await setSetting('lockDelay', state.settings.lockDelay); render(); break;
     }
-    case 'thr': { const n = Math.min(30, Math.max(1, state.settings.threshold + Number(el.dataset.d))); state.settings.threshold = n; await setSetting('threshold', n); render(); break; }
+    case 'notif-hour': { state.settings.notifHour = (state.settings.notifHour + Number(el.dataset.d) + 24) % 24; await setSetting('notifHour', state.settings.notifHour); await syncPushSettings(); render(); break; }
+    case 'thr': { const n = Math.min(30, Math.max(1, state.settings.threshold + Number(el.dataset.d))); state.settings.threshold = n; await setSetting('threshold', n); await syncPushSettings(); render(); break; }
     case 'login': doLogin(); break;
     case 'logout':
       if (await confirmDialog({ title: '로그아웃할까요?', message: '로그아웃하면 이 폰의 쿠폰을 지울지도 물어봐요.', ok: '로그아웃' })) {
         if (state.pending > 0 && !(await confirmDialog({ title: '아직 올리지 못한 변경이 있어요', message: `${state.pending}건이 서버에 올라가지 않았어요. 이 상태에서 로그아웃하면 지운 뒤 복구할 수 없을 수 있어요. 계속할까요?`, ok: '계속', destructive: true }))) break;
+        if (state.settings.notifOn) { await fb.disablePush(state.user.uid, state.settings.pushToken); state.settings.notifOn = false; state.settings.pushToken = ''; await setSetting('notifOn', false); await setSetting('pushToken', ''); }
         const wipe = await confirmDialog({ title: '이 폰의 쿠폰도 지울까요?', message: '남겨 두면 같은 계정으로 다시 로그인할 때 그대로 쓰고, 지우면 다시 로그인할 때 서버에서 불러와요. 취소를 누르면 남겨요.', ok: '지우기', destructive: true });
         if (wipe) { await clearLocalData(); await loadSettings(); state.coupons = []; urlCache.clear(); barcodeCache.clear(); }
         await fb.logout();
@@ -928,6 +968,13 @@ async function doLogin() {
 }
 
 /* ---------- 시작 ---------- */
+// 알림을 눌러 열었을 때(?coupon=아이디) 해당 쿠폰 상세로 간다
+function openFromLink() {
+  const id = new URLSearchParams(location.search).get('coupon');
+  if (!id) return;
+  history.replaceState(null, '', location.pathname);
+  if (state.coupons.some((c) => c.id === id)) state.view = { type: 'detail', id };
+}
 async function onUser(user) {
   state.user = user ? { uid: user.uid, email: user.email } : null;
   if (!user) { state.gate = 'login'; render(); return; }
@@ -962,6 +1009,7 @@ async function onUser(user) {
   await setSetting('ownerUid', user.uid);
   state.gate = 'app';
   await reload();
+  openFromLink();
   render();
   runSync();
 }
@@ -987,7 +1035,7 @@ async function boot() {
     if (document.visibilityState === 'visible') { runSync(); if (state.view?.type === 'detail') manageWakeLock(true); }
   });
 
-  if (!fb.firebaseConfigured) { state.gate = 'app'; render(); }
+  if (!fb.firebaseConfigured) { state.gate = 'app'; openFromLink(); render(); }
   else {
     fb.redirectResult().catch(() => {});
     fb.watchAuth(onUser);
