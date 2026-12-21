@@ -538,7 +538,8 @@ document.addEventListener('click', async (e) => {
 async function doLogin() {
   state.loginError = '';
   try {
-    await fb.loginWithGoogle();
+    const res = await fb.loginWithGoogle();
+    if (res?.user) { state.gate = 'loading'; render(); } // 이어서 onUser가 확인한다
   } catch (e) {
     if (e?.code !== 'auth/popup-closed-by-user' && e?.code !== 'auth/cancelled-popup-request') {
       state.loginError = '로그인하지 못했어요. 다시 해 주세요';
@@ -554,16 +555,20 @@ async function onUser(user) {
   if (!user) { state.gate = 'login'; render(); return; }
   let allowed = await getSetting(`allowed:${user.uid}`, false);
   if (!allowed) {
+    // 로그인 직후 서버에서 허용 여부를 확인하는 동안 로그인 화면이 그대로 보이면
+    // 안 된 것처럼 보여서 다시 누르게 된다. 확인 중 화면을 먼저 보여 준다.
+    state.gate = 'loading';
+    render();
     try {
-      const r = await fb.checkAllowed(user.uid);
+      const r = await withTimeout(fb.checkAllowed(user.uid), 25000);
       if (r === 'denied') { state.gate = 'denied'; render(); return; }
       allowed = true;
       await setSetting(`allowed:${user.uid}`, true);
     } catch (e) {
-      // 오프라인이라 확인 못 하면 서버 데이터는 못 보지만, 이 폰의 쿠폰은 막지 않는다.
+      // 확인을 못 하면 서버 데이터는 못 보지만, 이 폰의 쿠폰은 막지 않는다.
       console.warn('allow check failed', e);
       state.gate = 'login';
-      state.loginError = '인터넷에 연결한 뒤 다시 로그인해 주세요';
+      state.loginError = `서버에 연결하지 못했어요 (${e?.code || e?.message || 'error'}). 다시 로그인해 주세요`;
       render();
       return;
     }

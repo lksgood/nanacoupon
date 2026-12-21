@@ -48,3 +48,36 @@ a{color:var(--link)}
 .row.clickable{cursor:pointer}
 input[type=date]{min-height:30px;font:400 16px var(--font-body)}
 .barcode-box .code{-webkit-user-select:text;user-select:text}
+
+/* ---- 가독성 보정: 글자를 더 진하게, 작은 글자는 한 단계 키움 (입력칸 안내 글자만 회색 유지) ---- */
+:root{--label-secondary:#2F2252;--label-tertiary:#3F3360}
+.textfield input::placeholder,.texteditor textarea::placeholder,.searchbar input::placeholder{color:#7A7096}
+.t-footnote{font-size:15px}
+.t-caption1{font-size:14px}
+.t-caption2{font-size:13px}
+.t-subheadline{font-size:16px}
+.section-header{font-size:20px}
+.section-header .aside{font-size:15px;color:var(--label-secondary)}
+.section-footer{font-size:14px;color:var(--label-secondary)}
+.field .lbl{font-size:15px}
+.field .help{font-size:14px;color:var(--label-secondary)}
+.field .err{font-size:14px}
+.list .row{font-size:17px}
+.list .row .sub{font-size:15px}
+.list .row .trail{font-size:16px}
+.segmented .seg{font-size:16px;height:38px}
+.menubtn{font-size:16px}
+.dday{font-size:15px}
+.couponbox .brand,.couponbox .date{font-size:14px}
+.couponbox .name{font-size:19px}
+.giftbox{width:112px}
+.giftbox .name{font-size:16px}
+.giftbox .brand{font-size:13px;color:var(--label-secondary)}
+.expiring .ex-head h3{font-size:20px}
+.expiring .ex-head small{font-size:15px}
+.expiring .ex-name{font-size:17px}
+.expiring .ex-meta{font-size:14px}
+.tabbar .tab{font-size:13px}
+.btn-sm{font-size:16px}
+.alert .al-msg{font-size:15px}
+.barcode-box .code{font-size:20px}
