@@ -1,0 +1,49 @@
+# AGENTS.md (나나쿠폰)
+
+GPT·Codex·Claude와 사람이 작업 전에 읽는 공통 안내예요. 문서마다 기준 위치가 하나씩 있고, 같은 내용을 여러 곳에 쓰지 않고 서로 가리켜요.
+
+| 알고 싶은 것 | 기준 문서 |
+| --- | --- |
+| 지금 만든 것, 정한 것(날짜), 확인이 필요한 것, 화면 구성 | [docs/기획서.md](docs/기획서.md) |
+| 지금 하는 일, 끝난 일, 남은 일, 고칠 점, 작업 순서 | [docs/작업현황.md](docs/작업현황.md) |
+| 왜 이렇게 정했는지, 아직 안 정한 것 | [docs/결정사항.md](docs/결정사항.md) |
+| 버전별 변경 내용(앱 안 업데이트 노트와 같은 파일) | [release-notes.json](release-notes.json) |
+| 예전 기획(보관) | [docs/기획서_v1_보관.md](docs/기획서_v1_보관.md) |
+
+## 앱 개요
+
+나나쿠폰은 가족 2명이 쓰는 기프티콘 보관 앱이에요. iPhone 홈 화면에 추가해서 쓰는 PWA이고, 쿠폰은 각자 따로 봐요(공유 없음). 쿠폰 사진에서 바코드와 유효기간을 읽어 보관하고, 만료 전에 알려 줘요. 주소는 https://lksgood.github.io/nanacoupon/ 이에요.
+
+## 기술 스택
+
+- 앱: Vite + 바닐라 JS(프레임워크 없음), 화면은 `src/main.js`에서 문자열로 그려요. 스타일은 `src/tokens.css`(디자인 시스템)와 `src/app.css`
+- 기기 저장: Dexie(IndexedDB). 기기가 항상 먼저고, 로그인하면 서버와 동기화
+- 바코드: zxing-wasm, 사진 글자 읽기: tesseract.js(첫 사용 때 약 12MB 내려받음)
+- 서버: Firebase(프로젝트 `nanacoupon`). Auth 구글 로그인, Firestore(서울), 만료 알림용 Cloud Functions와 웹 푸시(FCM)
+- 호스팅: GitHub Pages, 배포는 GitHub Actions
+- 테스트: vitest(`test/`)
+
+## 권한과 접근
+
+- 로그인한 구글 계정이 Firestore `config/allowlist` 문서의 `emails` 배열에 있어야 써요. 이 문서는 콘솔에서만 고쳐요(앱은 읽기·쓰기 불가).
+- 사용자 데이터는 `users/{uid}/…` 아래에만 있고 본인 uid만 읽고 써요. 규칙은 `firestore.rules`, `storage.rules`.
+- 서비스 계정 Secret이 없어서 규칙 파일을 고치면 사용자가 Firebase 콘솔에 직접 붙여 넣어야 해요(저장소 변경만으로 배포되지 않아요).
+- Firebase 웹 설정 값은 공개 값이라 `src/lib/firebase.js`에 있어요. 비밀 키는 코드에 넣지 않아요.
+- 쿠폰 캡처 이미지 같은 개인 이미지는 공개 저장소에 올리지 않아요.
+
+## Firebase 구조
+
+- `config/allowlist`: 허용 이메일 목록(콘솔에서만 수정)
+- `users/{uid}/coupons/{couponId}`: 쿠폰 정보. 마지막 변경(`updatedAt`)이 이기는 방식
+- `users/{uid}/imgdata/{imageId-종류-번호}`: 이미지 조각(Firestore 문서에 나눠 저장, Storage는 쓰지 않음)
+- `users/{uid}/devices/{token}`: 기기별 푸시 토큰, 알림 시각, 임박 기준
+- Cloud Functions `functions/`: 매시 정각 `expiryPush`가 만료 임박·당일 쿠폰을 푸시(규칙은 `functions/notify.js`)
+
+## 빌드·배포 규칙
+
+- 명령: `npm ci`, `npm test`, `npm run build`
+- 작업 하나에 PR 하나. PR을 만들기 전에 `npm test`와 `npm run build`를 통과시켜요.
+- 통과하면 main에 squash 병합해요. main에 병합하면 GitHub Actions(`.github/workflows/deploy.yml`)가 테스트·빌드 후 Pages에 배포해요. 배포 성공을 Actions 결과로 확인해요.
+- 앱을 바꾸는 작업은 `package.json` 버전(v0.x.y)을 올리고 `release-notes.json` 맨 위에 항목을 추가해요(둘이 맞는지 `test/releaseNotes.test.js`가 확인해요).
+- 모든 작업이 끝나면 이 문서들을 같이 갱신해요: 작업현황(끝난 일·남은 일), 기획서 맨 위(만든 것·정한 것·확인할 것), 결정사항(새 결정과 이유). 같은 내용을 여러 문서에 쓰지 말고 기준 문서를 링크해요.
+- 글은 한국어 해요체로 써요.
