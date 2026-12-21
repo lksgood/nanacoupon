@@ -38,3 +38,23 @@ self.addEventListener('fetch', (event) => {
     })),
   );
 });
+
+// ---- 만료 알림 ----
+// 서버가 보낸 푸시를 알림으로 띄우고, 누르면 앱을 열어 해당 쿠폰으로 이동한다.
+self.addEventListener('push', (event) => {
+  let d = {};
+  try { const j = event.data ? event.data.json() : {}; d = j.data || j.notification || j; } catch { /* 글자만 온 경우 */ }
+  const title = d.title || '나나쿠폰';
+  event.waitUntil(self.registration.showNotification(title, {
+    body: d.body || '', icon: './icons/icon-192.png', badge: './icons/icon-192.png', tag: 'expiry', data: { couponId: d.couponId || '' },
+  }));
+});
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const id = event.notification.data?.couponId || '';
+  const url = new URL(id ? `./?coupon=${encodeURIComponent(id)}` : './', self.location).href;
+  event.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((list) => {
+    for (const c of list) { if ('focus' in c) { c.navigate?.(url); return c.focus(); } }
+    return self.clients.openWindow(url);
+  }));
+});

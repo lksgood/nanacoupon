@@ -23,3 +23,12 @@ Firebase 웹 앱 설정은 `src/lib/firebase.js`에 기본값이 들어 있어�
 
 1. Firestore에 `config/allowlist` 문서를 만들고 `emails`(배열)에 허용할 구글 이메일을 넣어요.
 2. `firestore.rules`, `storage.rules`를 배포해요(콘솔에 붙여 넣거나 `FIREBASE_SERVICE_ACCOUNT` Secret을 넣으면 Actions가 배포).
+
+## 만료 알림(웹 푸시) 켜는 법
+
+앱 코드는 들어 있어요. 아래 두 가지가 준비돼야 실제로 알림이 와요.
+
+1. Firebase 콘솔 > 프로젝트 설정 > 클라우드 메시징 > 웹 푸시 인증서에서 키 쌍을 만들고, 공개 키를 GitHub 저장소 Variables에 `VITE_FIREBASE_VAPID_KEY`로 넣어요(공개 값이에요).
+2. 서버 함수(`functions/`)를 배포해요. 저장소 Secret `FIREBASE_SERVICE_ACCOUNT`가 있으면 main에 합칠 때 자동 배포되고, 없으면 `firebase deploy --only functions`를 직접 실행해요. 함수는 Blaze 요금제가 필요해요.
+
+알림은 `functions/notify.js`의 규칙(만료 N일 전과 당일, 기기별 시각)으로 매시 정각에 확인해서 보내요.
