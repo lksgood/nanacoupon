@@ -32,14 +32,6 @@ async function doSync(uid) {
         if (r.imageRemoved) await db.images.delete(r.imageRemoved);
         await db.coupons.put({ ...r, dirty: 0 });
       } else {
-        if (r.imageId && !(await db.images.get(r.imageId))) {
-          const mime = r.imageMime || 'image/jpeg';
-          const [thumb, blob] = await Promise.all([
-            fb.downloadImage(uid, 'thumbs', r.imageId, 'image/jpeg'),
-            fb.downloadImage(uid, 'images', r.imageId, mime),
-          ]);
-          await db.images.put({ id: r.imageId, couponId: r.id, blob, thumb, mimeType: mime, sizeBytes: blob.size, createdAt: r.createdAt, synced: 1 });
-        }
         await db.coupons.put({ ...r, dirty: 0 });
       }
       pulled++;
@@ -48,19 +40,17 @@ async function doSync(uid) {
     }
   }
 
+  // 이미지: 서버에 아직 없는 것(옛 방식 포함)은 올리고, 쿠폰만 있고 이미지가 없는 것은 받는다.
+  // 이미지 때문에 쿠폰 목록이 막히지 않게 쿠폰은 먼저 저장해 둔다.
+  const imgErrors = await syncImages(uid);
+  failed.push(...imgErrors);
+
   for (const l of push) {
     try {
       if (l.purged) {
         if (l.imageRemoved) {
           await fb.deleteImage(uid, 'images', l.imageRemoved);
           await fb.deleteImage(uid, 'thumbs', l.imageRemoved);
-        }
-      } else if (l.imageId) {
-        const img = await db.images.get(l.imageId);
-        if (img && !img.synced) {
-          await fb.uploadImage(uid, 'images', img.id, img.blob);
-          await fb.uploadImage(uid, 'thumbs', img.id, img.thumb);
-          await db.images.update(img.id, { synced: 1 });
         }
       }
       await fb.putRemoteCoupon(uid, toRemote(l));
@@ -75,6 +65,33 @@ async function doSync(uid) {
 
   await setSetting('lastSyncAt', Date.now());
   return { pulled, pushed, failed };
+}
+
+export const IMAGE_SYNC_VERSION = 2;
+
+async function syncImages(uid) {
+  const errors = [];
+  const coupons = (await db.coupons.toArray()).filter((c) => !c.purged && c.imageId);
+  for (const c of coupons) {
+    try {
+      const img = await db.images.get(c.imageId);
+      if (img) {
+        if (img.synced !== IMAGE_SYNC_VERSION) {
+          await fb.uploadImage(uid, 'images', img.id, img.blob);
+          await fb.uploadImage(uid, 'thumbs', img.id, img.thumb);
+          await db.images.update(img.id, { synced: IMAGE_SYNC_VERSION });
+        }
+      } else {
+        const mime = c.imageMime || 'image/jpeg';
+        const thumb = await fb.downloadImage(uid, 'thumbs', c.imageId, 'image/jpeg');
+        const blob = await fb.downloadImage(uid, 'images', c.imageId, mime);
+        await db.images.put({ id: c.imageId, couponId: c.id, blob, thumb, mimeType: mime, sizeBytes: blob.size, createdAt: c.createdAt, synced: IMAGE_SYNC_VERSION });
+      }
+    } catch (e) {
+      errors.push({ id: c.id, error: String(e?.code || e?.message || e) });
+    }
+  }
+  return errors;
 }
 
 export async function lastSyncAt() {
