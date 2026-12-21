@@ -53,8 +53,8 @@ describe('동기화 실행', () => {
     await db.coupons.clear(); await db.images.clear();
     remote.failDownload = true;
     const r1 = await syncNow('u1');
-    expect(r1.failed.length).toBe(1);
-    expect(r1.failed[0].error).toBe('image-missing');
+    expect(r1.failed).toEqual([]); // 이미지가 서버에 아직 없는 것은 오류가 아니라 대기
+    expect(r1.pendingImages).toBe(1);
     expect((await db.coupons.get(c.id)).productName).toBe('a');
     expect(await db.images.get(c.imageId)).toBeUndefined();
     remote.failDownload = false;

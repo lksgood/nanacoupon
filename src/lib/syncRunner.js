@@ -51,7 +51,7 @@ async function doSync(uid) {
 
   // 이미지: 서버에 아직 없는 것(옛 방식 포함)은 올리고, 쿠폰만 있고 이미지가 없는 것은 받는다.
   // 이미지 때문에 쿠폰 목록이 막히지 않게 쿠폰은 먼저 저장해 둔다.
-  const imgErrors = await syncImages(uid);
+  const { errors: imgErrors, pendingImages } = await syncImages(uid);
   failed.push(...imgErrors);
 
   for (const l of push) {
@@ -73,13 +73,17 @@ async function doSync(uid) {
   }
 
   await setSetting('lastSyncAt', Date.now());
-  return { pulled, pushed, failed };
+  return { pulled, pushed, failed, pendingImages };
 }
 
 export const IMAGE_SYNC_VERSION = 2;
 
+// 서버에 이미지 조각이 아직 없는 경우(다른 기기가 아직 못 올렸거나 옛 방식 쿠폰)는 오류가 아니라 "대기"로 센다.
+const PENDING_CODES = new Set(['image-missing', 'image-incomplete']);
+
 async function syncImages(uid) {
   const errors = [];
+  let pendingImages = 0;
   const coupons = (await db.coupons.toArray()).filter((c) => !c.purged && c.imageId);
   for (const c of coupons) {
     try {
@@ -97,10 +101,11 @@ async function syncImages(uid) {
         await db.images.put({ id: c.imageId, couponId: c.id, blob, thumb, mimeType: mime, sizeBytes: blob.size, createdAt: c.createdAt, synced: IMAGE_SYNC_VERSION });
       }
     } catch (e) {
-      errors.push({ id: c.id, error: String(e?.code || e?.message || e) });
+      if (PENDING_CODES.has(e?.code)) pendingImages++;
+      else errors.push({ id: c.id, error: String(e?.code || e?.message || e) });
     }
   }
-  return errors;
+  return { errors, pendingImages };
 }
 
 export async function lastSyncAt() {
