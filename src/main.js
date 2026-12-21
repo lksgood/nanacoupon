@@ -12,6 +12,8 @@ import {
   trashCoupon, restoreCoupon, purgeCoupon, purgeExpiredTrash, listCoupons,
 } from './lib/coupons.js';
 import { daysLeft, urgency, formatDday, formatExpiry, formatShort, formatMonthDay, trashDaysLeft, isValidDateStr, parseLooseDate } from './lib/dates.js';
+import { recognizeText } from './lib/ocr.js';
+import { parseCoupon } from './lib/ocrParse.js';
 import { decideOwner } from './lib/account.js';
 import { isValidPin, newSalt, hashPin, verifyPin, shouldLock, cooldownLeft, MAX_TRIES, PIN_MIN, PIN_MAX } from './lib/lock.js';
 import { initBarcode, detectBarcode, groupDigits } from './lib/barcode.js';
@@ -176,6 +178,7 @@ async function loadSettings() {
   s.lockHash = await getSetting('lockHash', '');
   s.lockSalt = await getSetting('lockSalt', '');
   s.lockDelay = await getSetting('lockDelay', 60); // 초
+  s.ocrOn = await getSetting('ocrOn', true);
   s.notifOn = await getSetting('notifOn', false);
   s.notifHour = await getSetting('notifHour', 9);
   s.pushToken = await getSetting('pushToken', '');
@@ -382,6 +385,8 @@ function settingsHtml() {
     <div class="section-header">만료 임박</div><ul class="list is-inset"><li class="row"><span>임박 기준</span><span class="trail"><div class="stepper"><button data-action="thr" data-d="-1" aria-label="빼기">${ico('minus', 'ico--sm')}</button><span class="val">${s.threshold}일</span><button data-action="thr" data-d="1" aria-label="더하기">${ico('plus', 'ico--sm')}</button></div></span></li></ul>
     <div class="section-header">홈 화면</div><ul class="list is-inset">${toggleRow('showFav', '즐겨찾기 보이기', s.showFav)}${toggleRow('showExp', '만료 임박 보이기', s.showExp)}${toggleRow('expFirst', '만료 임박을 위에 두기', s.expFirst)}</ul>
     <div class="section-footer">숨겨도 쿠폰은 전체 목록에 그대로 있어요. 이 설정은 이 폰에만 적용돼요.</div>
+    <div class="section-header">쿠폰 등록</div><ul class="list is-inset">${toggleRow('ocrOn', '사진에서 글자 자동 입력', s.ocrOn)}</ul>
+    <div class="section-footer">쿠폰 사진을 고르면 유효기간·가게·이름·금액을 읽어서 채워 줘요. 틀릴 수 있어서 저장 전에 확인해야 해요. 처음 한 번 약 12MB를 내려받고, 사진은 폰 밖으로 나가지 않아요.</div>
     ${state.user ? notifSection(s, standalone) : ''}
     <div class="section-header">앱 잠금</div><ul class="list is-inset">${s.lockHash
       ? `<li class="row clickable" data-action="lock-delay"><span>잠그는 시점<span class="sub">앱을 나갔다 돌아왔을 때</span></span><span class="trail">${esc((LOCK_DELAYS.find((d) => d[0] === s.lockDelay) || LOCK_DELAYS[1])[1])}</span></li>
@@ -436,6 +441,7 @@ function formHtml(v) {
   return `<div class="navbar is-material"><button class="btn btn-plain" data-action="form-cancel">취소</button><span class="nb-title">${v.editId ? '정보 고치기' : '쿠폰 확인'}</span><button class="btn btn-plain" data-action="form-save">저장</button></div>
     <div class="pad mt stack">
       ${idx}
+      ${ocrNote(d)}
       ${d.dup ? `<div class="card" style="background:var(--box-lemon)"><div class="t-headline">이미 등록한 쿠폰일 수 있어요</div><div class="t-footnote" style="color:var(--ink)">같은 이미지가 있어요. 그래도 저장할 수 있어요.</div></div>` : ''}
       ${d.imageBlob || d.hasImage ? `<div class="card" style="display:flex;align-items:center;gap:12px"><div class="prodpick">${d.thumbUrl ? `<img src="${d.thumbUrl}" alt="상품 이미지">` : ''}</div><div style="flex:1"><div class="t-headline">상품 이미지</div><div class="t-footnote">목록에 보이는 그림이에요. 어색하면 다시 골라요.</div></div><button class="btn btn-bordered btn-sm" data-action="crop">상품 부분 고르기</button></div>` : ''}
       ${d.preview ? `<div class="preview-barcode"><img class="barcode-img" src="${d.preview}" alt="인식한 바코드"></div>` : ''}
@@ -602,9 +608,37 @@ async function processFiles(files) {
   closeOverlay();
   if (skipped.length) toast(skipped[0] + (skipped.length > 1 ? ` 외 ${skipped.length - 1}장` : ''));
   if (!drafts.length) return;
+  if (state.settings.ocrOn) drafts.forEach((d) => { if (d.imageBlob) d.ocr = 'running'; });
   state.view = { type: 'form', queue: drafts, index: 0, draft: drafts[0] };
   render();
   window.scrollTo(0, 0);
+  if (state.settings.ocrOn) runOcr(drafts);
+}
+// 사진 글자를 읽어 비어 있는 칸만 채운다. 사용자가 이미 적은 값은 건드리지 않는다.
+async function runOcr(drafts) {
+  for (const d of drafts) {
+    if (!d.imageBlob) continue;
+    try {
+      const text = await recognizeText(d.imageBlob);
+      const r = parseCoupon(text);
+      if (state.view?.draft === d) Object.assign(d, readForm()); // 입력하던 글자를 먼저 챙긴다
+      d.ocrFilled = [];
+      for (const k of ['productName', 'issuer', 'expiryDate', 'amount']) {
+        if (r[k] && !d[k]) { d[k] = r[k]; d.ocrFilled.push(k); }
+      }
+      d.ocr = 'done';
+    } catch (e) {
+      console.warn('ocr failed', e);
+      d.ocr = 'failed';
+    }
+    if (state.view?.type === 'form' && state.view.draft === d) render();
+  }
+}
+function ocrNote(d) {
+  if (d.ocr === 'running') return `<div class="card ocrnote"><div class="spinner" style="width:20px;height:20px;border-width:3px" role="status"></div><div class="t-footnote" style="color:var(--ink)">사진에서 글자를 읽는 중이에요. 그동안 직접 적어도 돼요.</div></div>`;
+  if (d.ocr === 'done') return d.ocrFilled?.length ? `<div class="card ocrnote" style="background:var(--box-mint)"><div class="t-footnote" style="color:var(--ink)">사진에서 읽어 넣었어요. 틀린 곳이 없는지 확인해 주세요.</div></div>` : `<div class="card ocrnote"><div class="t-footnote" style="color:var(--ink)">사진에서 읽은 글자로는 채울 칸을 못 찾았어요. 직접 적어 주세요.</div></div>`;
+  if (d.ocr === 'failed') return `<div class="card ocrnote"><div class="t-footnote" style="color:var(--ink)">글자를 읽지 못했어요. 인터넷이 필요한 첫 준비가 안 됐을 수 있어요. 직접 적어 주세요.</div></div>`;
+  return '';
 }
 async function buildDraft(file) {
   const bmp = await decode(file);

@@ -125,3 +125,6 @@ input[type=date]{min-height:30px;font:400 16px var(--font-body)}
 .pinpad{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;width:100%}
 .pinpad button{height:64px;border-radius:var(--r-lg);border:var(--outline);background:#fff;font:400 26px var(--font-display);color:var(--ink)}
 .pinpad button:active{background:var(--box-lemon)}
+
+/* 글자 자동 입력 안내 */
+.ocrnote{display:flex;align-items:center;gap:12px;background:var(--box-lemon)}
