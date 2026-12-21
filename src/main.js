@@ -99,7 +99,7 @@ async function runSync() {
   render();
   try {
     const r = await syncNow(state.user.uid);
-    if (r.failed?.length) state.syncError = `${r.failed.length}건을 동기화하지 못했어요`;
+    if (r.failed?.length) state.syncError = `${r.failed.length}건을 동기화하지 못했어요 (${r.failed[0].error})`;
   } catch (e) {
     state.syncError = e?.code === 'permission-denied' ? '허용되지 않은 계정이에요' : '동기화에 실패했어요. 나중에 다시 시도해요';
     console.warn('sync failed', e);
@@ -336,7 +336,12 @@ async function hydrateBarcode() {
   if (!img) return;
   const c = state.view?.type === 'detail' ? state.coupons.find((x) => x.id === state.view.id) : null;
   const row = await db.images.get(img.dataset.barcode);
-  if (!row || !c) return;
+  if (!c) return;
+  if (!row) {
+    // 쿠폰은 받았지만 이미지를 아직 못 받았을 때: 번호만 보여 주고 다음 동기화 때 다시 받는다
+    img.replaceWith(Object.assign(document.createElement('div'), { className: 't-footnote', textContent: '바코드 이미지를 아직 못 받았어요. 번호로 쓸 수 있고, 동기화되면 이미지가 보여요.' }));
+    return;
+  }
   const blob = await cropBarcode(row.blob, c.barcodeRegion).catch(() => null);
   if (blob) img.src = URL.createObjectURL(blob);
   else img.src = URL.createObjectURL(row.blob);

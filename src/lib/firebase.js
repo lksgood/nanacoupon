@@ -1,7 +1,6 @@
 import { initializeApp } from 'firebase/app';
 import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult, onAuthStateChanged, signOut } from 'firebase/auth';
-import { getFirestore, collection, getDocs, doc, setDoc, limit, query } from 'firebase/firestore';
-import { getStorage, ref, uploadBytes, getBytes, deleteObject } from 'firebase/storage';
+import { getFirestore, collection, getDocs, doc, setDoc, deleteDoc, limit, query, where, Bytes } from 'firebase/firestore';
 
 const env = import.meta.env;
 // 웹 앱 설정 값은 비밀이 아니라 화면에 그대로 들어가는 공개 값이에요(접근은 보안 규칙과 허용 목록이 막아요).
@@ -18,12 +17,11 @@ const cfg = {
 // 설정 값(API 키 등)이 빠져 있으면 로그인 없이 이 기기에만 저장하는 모드로 동작한다.
 export const firebaseConfigured = !!(cfg.apiKey && cfg.appId);
 
-let app, auth, fs, storage;
+let app, auth, fs;
 if (firebaseConfigured) {
   app = initializeApp(cfg);
   auth = getAuth(app);
   fs = getFirestore(app);
-  storage = getStorage(app);
 }
 
 export function watchAuth(cb) {
@@ -64,17 +62,29 @@ export async function fetchRemoteCoupons(uid) {
 export function putRemoteCoupon(uid, c) {
   return setDoc(doc(fs, 'users', uid, 'coupons', c.id), c);
 }
+// 이미지는 Firestore에 조각(chunk)으로 저장한다. Storage 내려받기는 버킷 CORS 설정이 필요해서
+// 브라우저에서 바로 쓸 수 없고, Firestore는 이미 로그인·허용 목록 규칙이 걸려 있다.
+import { splitChunks, joinChunks, CHUNK_BYTES } from './chunks.js';
+
+const chunkCol = (uid) => collection(fs, 'users', uid, 'imgdata');
+const chunkId = (id, kind, i) => `${id}.${kind}.${i}`;
+
 export async function uploadImage(uid, kind, id, blob) {
-  await uploadBytes(ref(storage, `users/${uid}/${kind}/${id}`), blob, { contentType: blob.type || 'application/octet-stream' });
+  const parts = splitChunks(new Uint8Array(await blob.arrayBuffer()), CHUNK_BYTES);
+  for (let i = 0; i < parts.length; i++) {
+    await setDoc(doc(chunkCol(uid), chunkId(id, kind, i)), {
+      imageId: id, kind, i, n: parts.length, mime: blob.type || '', data: Bytes.fromUint8Array(parts[i]),
+    });
+  }
 }
 export async function downloadImage(uid, kind, id, type) {
-  const bytes = await getBytes(ref(storage, `users/${uid}/${kind}/${id}`));
-  return new Blob([bytes], { type: type || 'image/jpeg' });
+  const snap = await getDocs(query(chunkCol(uid), where('imageId', '==', id)));
+  const rows = snap.docs.map((d) => d.data()).filter((r) => r.kind === kind);
+  if (!rows.length) throw Object.assign(new Error('image chunks missing'), { code: 'image-missing' });
+  const bytes = joinChunks(rows.map((r) => ({ i: r.i, n: r.n, data: r.data.toUint8Array() })));
+  return new Blob([bytes], { type: rows[0].mime || type || 'image/jpeg' });
 }
 export async function deleteImage(uid, kind, id) {
-  try {
-    await deleteObject(ref(storage, `users/${uid}/${kind}/${id}`));
-  } catch (e) {
-    if (e?.code !== 'storage/object-not-found') throw e;
-  }
+  const snap = await getDocs(query(chunkCol(uid), where('imageId', '==', id)));
+  await Promise.all(snap.docs.filter((d) => d.data().kind === kind).map((d) => deleteDoc(d.ref)));
 }
