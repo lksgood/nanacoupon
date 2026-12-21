@@ -15,7 +15,7 @@ import { daysLeft, urgency, formatDday, formatExpiry, formatShort, formatMonthDa
 import { decideOwner } from './lib/account.js';
 import { isValidPin, newSalt, hashPin, verifyPin, shouldLock, cooldownLeft, MAX_TRIES, PIN_MIN, PIN_MAX } from './lib/lock.js';
 import { initBarcode, detectBarcode, groupDigits } from './lib/barcode.js';
-import { decode, toImageData, suggestProductRegion, cropSquare, cropBarcode, sha256Hex, MAX_BYTES } from './lib/image.js';
+import { shrinkImage, decode, toImageData, suggestProductRegion, cropSquare, cropBarcode, sha256Hex, MAX_BYTES } from './lib/image.js';
 import * as fb from './lib/firebase.js';
 import { syncNow, pendingCount, lastSyncAt } from './lib/syncRunner.js';
 
@@ -526,6 +526,7 @@ async function manageWakeLock(want) {
 /* ---------- 쿠폰 추가 ---------- */
 function openAddSheet() {
   $overlay.innerHTML = `<div class="overlay-scrim" data-action="scrim"><div class="sheet" role="dialog" aria-modal="true"><div class="grabber"></div><div class="sh-title">쿠폰 추가</div>
+    ${(window.matchMedia('(display-mode: standalone)').matches || navigator.standalone) ? '' : `<div class="card" style="background:var(--box-lemon);margin-bottom:12px"><div class="t-headline">브라우저 탭에서 열었어요</div><div class="t-footnote" style="color:var(--ink)">지금 등록한 쿠폰은 홈 화면 앱에서 안 보일 수 있어요. Safari 공유 버튼의 "홈 화면에 추가"로 만든 아이콘에서 등록해 주세요.</div></div>`}
     <div class="stack"><button class="btn btn-filled btn-block" data-action="pick">${ico('image', 'ico--sm')}사진에서 고르기</button>
     <button class="btn btn-bordered btn-block" data-action="manual">${ico('edit', 'ico--sm')}직접 입력하기</button></div>
     <input id="file" type="file" accept="image/*" multiple class="hidden"></div></div>`;
@@ -541,9 +542,22 @@ async function processFiles(files) {
   for (let i = 0; i < files.length; i++) {
     const f = files[i];
     showBusy(`읽는 중… ${i + 1} / ${files.length}`);
-    if (f.size > MAX_BYTES) { skipped.push(`${f.name || '이미지'}: 20MB가 넘어요`); continue; }
     try {
-      drafts.push(await buildDraft(f));
+      let file = f;
+      if (f.size > MAX_BYTES) {
+        showBusy(`큰 이미지를 줄이는 중… ${i + 1} / ${files.length}`);
+        await initBarcode(zxingWasmUrl);
+        const r = await shrinkImage(f, (img) => detectBarcode(img));
+        if (r.how === 'resized' && !r.verified) {
+          closeOverlay();
+          const keep = await confirmDialog({ title: '줄이면 바코드가 흐려져요', message: `${f.name || '이 이미지'}는 20MB가 넘는데, 줄이면 바코드가 같은 값으로 읽히지 않아요. 크지만 원본 그대로 등록할까요?`, ok: '원본 그대로', destructive: false });
+          if (!keep) { skipped.push(`${f.name || '이미지'}: 등록하지 않았어요`); continue; }
+          showBusy(`읽는 중… ${i + 1} / ${files.length}`);
+        } else {
+          file = new File([r.blob], (f.name || 'coupon').replace(/\.[^.]+$/, '') + (r.how === 'lossless' ? '.png' : '.jpg'), { type: r.blob.type });
+        }
+      }
+      drafts.push(await buildDraft(file));
     } catch (e) {
       console.warn('draft failed', e);
       skipped.push(`${f.name || '이미지'}: 읽지 못했어요`);
