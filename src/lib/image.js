@@ -126,3 +126,35 @@ export async function cropBarcode(blob, region) {
   bmp.close?.();
   return toBlob(c, 'image/png');
 }
+
+// 20MB를 넘는 이미지 줄이기. 화질이 변하지 않는 방법(PNG 다시 저장)을 먼저 해 보고,
+// 그래도 크면 긴 변 2560px, 품질 0.92로 줄인다. 줄인 뒤 바코드가 원본과 같은 값으로 읽히는지 확인한다.
+// detect(imageData)는 {value}를 돌려주거나 null. 돌려주는 값: { blob, how: 'lossless'|'resized', verified }
+export async function shrinkImage(file, detect, limit = MAX_BYTES, longSide = 2560) {
+  const bmp = await createImageBitmap(file);
+  try {
+    const full = canvasFor(bmp.width, bmp.height);
+    full.getContext('2d').drawImage(bmp, 0, 0);
+    const png = await toBlob(full, 'image/png');
+    if (png.size <= limit) return { blob: png, how: 'lossless', verified: true };
+
+    const k = Math.min(1, longSide / Math.max(bmp.width, bmp.height));
+    const c = canvasFor(Math.round(bmp.width * k), Math.round(bmp.height * k));
+    const ctx = c.getContext('2d');
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(bmp, 0, 0, c.width, c.height);
+    const jpg = await toBlob(c, 'image/jpeg', 0.92);
+
+    const before = await detect(toImageData(bmp).imageData);
+    let verified = true;
+    if (before) {
+      const small = await createImageBitmap(jpg);
+      const after = await detect(toImageData(small).imageData);
+      small.close?.();
+      verified = !!after && after.value === before.value;
+    }
+    return { blob: jpg, how: 'resized', verified };
+  } finally {
+    bmp.close?.();
+  }
+}
