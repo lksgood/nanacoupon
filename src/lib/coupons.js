@@ -61,6 +61,8 @@ export async function createCoupon({ fields, image }) {
     memo: (fields.memo || '').trim(),
     imageId,
     imageMime: image?.mimeType || '',
+    thumbRegion: fields.thumbRegion || null,
+    thumbRev: 0,
     createdAt: now,
     updatedAt: now,
     dirty: 1,

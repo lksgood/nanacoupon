@@ -96,4 +96,17 @@ describe('동기화 실행', () => {
     expect(r.failed).toEqual([]);
     expect(remote.coupons.length).toBe(1);
   });
+  it('다른 기기에서 상품 이미지를 다시 골랐으면 썸네일만 새로 받는다', async () => {
+    const c = await createCoupon({ fields: { productName: 'a' }, image: img() });
+    await syncNow('u1');
+    // 다른 기기가 서버의 썸네일과 번호를 바꿨다
+    const newThumb = new Blob([new Uint8Array(3)], { type: 'image/jpeg' });
+    remote.images.set(`thumbs:${c.imageId}`, newThumb);
+    remote.coupons = remote.coupons.map((x) => (x.id === c.id ? { ...x, thumbRev: 1, updatedAt: x.updatedAt + 10 } : x));
+    const r = await syncNow('u1');
+    expect(r.failed).toEqual([]);
+    const row = await db.images.get(c.imageId);
+    expect(row.thumb.size).toBe(3);
+    expect(row.thumbRev).toBe(1);
+  });
 });

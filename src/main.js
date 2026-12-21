@@ -13,7 +13,7 @@ import {
 } from './lib/coupons.js';
 import { daysLeft, urgency, formatDday, formatExpiry, formatShort, trashDaysLeft, isValidDateStr, parseLooseDate } from './lib/dates.js';
 import { initBarcode, detectBarcode, groupDigits } from './lib/barcode.js';
-import { decode, toImageData, makeThumb, cropBarcode, sha256Hex, MAX_BYTES } from './lib/image.js';
+import { decode, toImageData, suggestProductRegion, cropSquare, cropBarcode, sha256Hex, MAX_BYTES } from './lib/image.js';
 import * as fb from './lib/firebase.js';
 import { syncNow, pendingCount, lastSyncAt } from './lib/syncRunner.js';
 
@@ -289,6 +289,7 @@ function formHtml(v) {
     <div class="pad mt stack">
       ${idx}
       ${d.dup ? `<div class="card" style="background:var(--box-lemon)"><div class="t-headline">이미 등록한 쿠폰일 수 있어요</div><div class="t-footnote" style="color:var(--ink)">같은 이미지가 있어요. 그래도 저장할 수 있어요.</div></div>` : ''}
+      ${d.imageBlob || d.hasImage ? `<div class="card" style="display:flex;align-items:center;gap:12px"><div class="prodpick">${d.thumbUrl ? `<img src="${d.thumbUrl}" alt="상품 이미지">` : ''}</div><div style="flex:1"><div class="t-headline">상품 이미지</div><div class="t-footnote">목록에 보이는 그림이에요. 어색하면 다시 골라요.</div></div><button class="btn btn-bordered btn-sm" data-action="crop">상품 부분 고르기</button></div>` : ''}
       ${d.preview ? `<div class="preview-barcode"><img class="barcode-img" src="${d.preview}" alt="인식한 바코드"></div>` : ''}
       ${d.imageBlob && !d.barcodeValue ? `<div class="card" style="background:var(--box-pink)"><div class="t-headline">바코드를 못 찾았어요</div><div class="t-footnote" style="color:var(--ink)">번호를 직접 적어 두면 쿠폰은 저장돼요.</div></div>` : ''}
       ${field('productName', '상품 이름', d.productName, 'placeholder="예: 아메리카노 톨 2잔" autocomplete="off"')}
@@ -418,12 +419,15 @@ async function buildDraft(file) {
     console.warn('barcode failed', e);
   }
   const region = found ? { x: found.region.x / scale, y: found.region.y / scale, w: found.region.w / scale, h: found.region.h / scale } : null;
-  const thumb = await makeThumb(bmp, region);
+  const thumbRegion = suggestProductRegion(imageData, found ? found.region : null);
+  const sc = 1 / scale;
+  const thumbRegionFull = { x: thumbRegion.x * sc, y: thumbRegion.y * sc, w: thumbRegion.w * sc, h: thumbRegion.h * sc };
+  const thumb = await cropSquare(bmp, thumbRegionFull);
   const sha = await sha256Hex(file);
   const dup = !!(await db.images.where('sha256').equals(sha).first());
   const crop = region ? await cropBarcode(file, region).catch(() => null) : null;
   const draft = {
-    imageBlob: file, thumb, sha256: sha, width: bmp.width, height: bmp.height, dup,
+    imageBlob: file, thumb, thumbRegion: thumbRegionFull, thumbUrl: URL.createObjectURL(thumb), sha256: sha, width: bmp.width, height: bmp.height, dup,
     productName: '', issuer: '', expiryDate: parseLooseDate(file.name), amount: '', memo: '',
     barcodeValue: found?.value || '', barcodeType: found?.type || '', barcodeRegion: region,
     preview: crop ? URL.createObjectURL(crop) : '',
@@ -446,16 +450,27 @@ async function saveForm() {
   if (!f.productName.trim() && !f.barcodeValue && !v.draft.imageBlob) { err.textContent = '이름이나 바코드 번호를 적어 주세요'; return; }
   try {
     if (v.editId) {
-      await updateCoupon(v.editId, {
+      const cur = state.coupons.find((x) => x.id === v.editId);
+      const patch = {
         productName: f.productName.trim() || '이름 없는 쿠폰', issuer: f.issuer.trim(), expiryDate: f.expiryDate,
         amount: f.amount.trim(), barcodeValue: f.barcodeValue, memo: f.memo.trim(),
-      });
+      };
+      if (v.draft.newThumb && cur?.imageId) {
+        // 상품 이미지를 다시 골랐다: 이 폰의 썸네일을 바꾸고, 다른 기기가 알 수 있게 번호를 올린다
+        const rev = (cur.thumbRev || 0) + 1;
+        await db.images.update(cur.imageId, { thumb: v.draft.newThumb, thumbRev: rev, synced: 1 });
+        patch.thumbRegion = v.draft.thumbRegion;
+        patch.thumbRev = rev;
+        const old = urlCache.get(`t:${cur.imageId}`);
+        if (old) { URL.revokeObjectURL(old); urlCache.delete(`t:${cur.imageId}`); }
+      }
+      await updateCoupon(v.editId, patch);
       state.view = { type: 'detail', id: v.editId };
       toast('고쳤어요');
     } else {
       const d = v.draft;
       const image = d.imageBlob ? { blob: d.imageBlob, thumb: d.thumb, mimeType: d.imageBlob.type, sizeBytes: d.imageBlob.size, width: d.width, height: d.height, sha256: d.sha256 } : null;
-      await createCoupon({ fields: { ...f, barcodeType: d.barcodeType, barcodeRegion: d.barcodeRegion }, image });
+      await createCoupon({ fields: { ...f, barcodeType: d.barcodeType, barcodeRegion: d.barcodeRegion, thumbRegion: d.thumbRegion || null }, image });
       if (v.index + 1 < v.queue.length) {
         const next = v.index + 1;
         state.view = { ...v, index: next, draft: v.queue[next] };
@@ -473,6 +488,74 @@ async function saveForm() {
     console.error(e);
     err.textContent = e?.name === 'QuotaExceededError' ? '저장 공간이 부족해요' : '저장하지 못했어요. 다시 해 주세요';
   }
+}
+
+/* ---------- 상품 이미지 고르기 ---------- */
+async function openCropFor(v) {
+  const d = v.draft;
+  let blob = d.imageBlob;
+  if (!blob && v.editId) blob = (await db.images.get(state.coupons.find((x) => x.id === v.editId)?.imageId))?.blob;
+  if (!blob) { toast('원본 이미지가 없어요'); return; }
+  const keep = readForm(); // 입력하던 글자는 남겨 둔다
+  Object.assign(d, keep);
+  const region = await pickSquare(blob, d.thumbRegion);
+  if (!region) return;
+  const thumb = await cropSquare(blob, region);
+  if (d.thumbUrl && d.imageBlob) URL.revokeObjectURL(d.thumbUrl);
+  d.thumbRegion = region;
+  d.thumbUrl = URL.createObjectURL(thumb);
+  if (v.editId) d.newThumb = thumb; else d.thumb = thumb;
+  render();
+}
+
+// 캡처 위에 정사각형 칸을 얹고, 끌어서 옮기고 슬라이더로 크기를 바꾼다. 취소하면 null.
+function pickSquare(blob, initial) {
+  return new Promise(async (resolve) => {
+    const bmp = await createImageBitmap(blob);
+    const W = bmp.width;
+    const H = bmp.height;
+    bmp.close?.();
+    const url = URL.createObjectURL(blob);
+    const maxSide = Math.min(W, H);
+    let side = Math.min(maxSide, Math.max(40, initial?.w || maxSide * 0.5));
+    let x = Math.min(Math.max(0, initial?.x ?? (W - side) / 2), W - side);
+    let y = Math.min(Math.max(0, initial?.y ?? 0), H - side);
+    $overlay.innerHTML = `<div class="viewer cropper"><div class="vbar" style="justify-content:space-between"><button class="btn btn-plain" style="color:#fff" data-c="cancel">취소</button><span class="t-headline" style="color:#fff;align-self:center">상품 부분 고르기</span><button class="btn btn-plain" style="color:#fff" data-c="ok">적용</button></div>
+      <div class="cropstage"><div class="cropwrap"><img src="${url}" alt="쿠폰 원본" draggable="false"><div class="cropbox" role="slider" aria-label="상품 이미지 영역"></div></div></div>
+      <div class="cropctl"><span style="color:#fff;font:400 15px var(--font-body)">크기</span><input type="range" min="10" max="100" value="${Math.round((side / maxSide) * 100)}" aria-label="크기"></div></div>`;
+    const wrap = $overlay.querySelector('.cropwrap');
+    const box = $overlay.querySelector('.cropbox');
+    const range = $overlay.querySelector('input[type=range]');
+    const draw = () => {
+      box.style.left = `${(x / W) * 100}%`; box.style.top = `${(y / H) * 100}%`;
+      box.style.width = `${(side / W) * 100}%`; box.style.height = `${(side / H) * 100}%`;
+    };
+    draw();
+    let drag = null;
+    box.addEventListener('pointerdown', (e) => { box.setPointerCapture(e.pointerId); drag = { px: e.clientX, py: e.clientY, x, y }; });
+    box.addEventListener('pointermove', (e) => {
+      if (!drag) return;
+      const r = wrap.getBoundingClientRect();
+      x = Math.min(Math.max(0, drag.x + ((e.clientX - drag.px) / r.width) * W), W - side);
+      y = Math.min(Math.max(0, drag.y + ((e.clientY - drag.py) / r.height) * H), H - side);
+      draw();
+    });
+    const end = () => { drag = null; };
+    box.addEventListener('pointerup', end); box.addEventListener('pointercancel', end);
+    range.addEventListener('input', () => {
+      const cx = x + side / 2; const cy = y + side / 2;
+      side = Math.max(20, (Number(range.value) / 100) * maxSide);
+      x = Math.min(Math.max(0, cx - side / 2), W - side); y = Math.min(Math.max(0, cy - side / 2), H - side);
+      draw();
+    });
+    $overlay.onclick = (e) => {
+      const b = e.target.closest('[data-c]');
+      if (!b) return;
+      URL.revokeObjectURL(url);
+      closeOverlay();
+      resolve(b.dataset.c === 'ok' ? { x, y, w: side, h: side } : null);
+    };
+  });
 }
 
 /* ---------- 이벤트 ---------- */
@@ -514,11 +597,13 @@ document.addEventListener('click', async (e) => {
       break;
     case 'edit': {
       const c = state.coupons.find((x) => x.id === id);
-      state.view = { type: 'form', editId: id, queue: [c], index: 0, draft: { ...c, imageBlob: null, preview: '' } };
+      const tu = await thumbUrl(c.imageId);
+      state.view = { type: 'form', editId: id, queue: [c], index: 0, draft: { ...c, imageBlob: null, preview: '', hasImage: !!c.imageId, thumbUrl: tu || '' } };
       render(); window.scrollTo(0, 0); break;
     }
     case 'form-cancel': state.view = state.view.editId ? { type: 'detail', id: state.view.editId } : null; render(); break;
     case 'form-save': saveForm(); break;
+    case 'crop': openCropFor(state.view); break;
     case 'original': {
       const row = await db.images.get(id);
       if (!row) break;

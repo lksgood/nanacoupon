@@ -93,12 +93,16 @@ async function syncImages(uid) {
           await fb.uploadImage(uid, 'images', img.id, img.blob);
           await fb.uploadImage(uid, 'thumbs', img.id, img.thumb);
           await db.images.update(img.id, { synced: IMAGE_SYNC_VERSION });
+        } else if ((c.thumbRev || 0) > (img.thumbRev || 0)) {
+          // 다른 기기에서 상품 이미지를 다시 골랐다
+          const thumb = await fb.downloadImage(uid, 'thumbs', c.imageId, 'image/jpeg');
+          await db.images.update(img.id, { thumb, thumbRev: c.thumbRev });
         }
       } else {
         const mime = c.imageMime || 'image/jpeg';
         const thumb = await fb.downloadImage(uid, 'thumbs', c.imageId, 'image/jpeg');
         const blob = await fb.downloadImage(uid, 'images', c.imageId, mime);
-        await db.images.put({ id: c.imageId, couponId: c.id, blob, thumb, mimeType: mime, sizeBytes: blob.size, createdAt: c.createdAt, synced: IMAGE_SYNC_VERSION });
+        await db.images.put({ id: c.imageId, couponId: c.id, blob, thumb, mimeType: mime, sizeBytes: blob.size, createdAt: c.createdAt, synced: IMAGE_SYNC_VERSION, thumbRev: c.thumbRev || 0 });
       }
     } catch (e) {
       if (PENDING_CODES.has(e?.code)) pendingImages++;
