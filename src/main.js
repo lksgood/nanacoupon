@@ -92,16 +92,26 @@ function scheduleSync() {
   clearTimeout(syncTimer);
   syncTimer = setTimeout(runSync, 1200);
 }
-async function runSync() {
-  if (!state.user || state.syncing || !navigator.onLine) return;
+function withTimeout(p, ms) {
+  return Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(Object.assign(new Error('timeout'), { code: 'timeout' })), ms))]);
+}
+// manual=true면 결과를 토스트로 알려 준다(설정의 "지금 동기화")
+async function runSync(manual = false) {
+  if (!state.user) { if (manual) toast('로그인하면 동기화돼요'); return; }
+  if (state.syncing) { if (manual) toast('이미 동기화 중이에요'); return; }
+  if (!navigator.onLine) { if (manual) toast('인터넷에 연결돼 있지 않아요'); return; }
   state.syncing = true;
   state.syncError = '';
+  if (manual) toast('동기화 중…');
   render();
   try {
-    const r = await syncNow(state.user.uid);
+    const r = await withTimeout(syncNow(state.user.uid), 60000);
     if (r.failed?.length) state.syncError = `${r.failed.length}건을 동기화하지 못했어요 (${r.failed[0].error})`;
+    if (manual) toast(r.failed?.length ? '일부를 동기화하지 못했어요' : `동기화했어요 (받기 ${r.pulled}, 올리기 ${r.pushed})`);
   } catch (e) {
-    state.syncError = e?.code === 'permission-denied' ? '허용되지 않은 계정이에요' : '동기화에 실패했어요. 나중에 다시 시도해요';
+    const code = e?.code || e?.message || 'error';
+    state.syncError = e?.code === 'permission-denied' ? '허용되지 않은 계정이에요' : `동기화에 실패했어요 (${code})`;
+    if (manual) toast(state.syncError);
     console.warn('sync failed', e);
   }
   state.syncing = false;
@@ -235,7 +245,7 @@ function settingsHtml() {
       <li class="row"><span>사용량</span><span class="trail">${used}</span></li>
       <li class="row"><span>홈 화면 앱으로 실행 중</span><span class="trail">${standalone ? '예' : '아니요'}</span></li></ul>
     <div class="section-footer">앱 아이콘을 지우면 이 폰의 쿠폰도 사라져요. 로그인해 두면 같은 구글 계정으로 다시 불러올 수 있어요.</div>
-    <div class="section-header">정보</div><ul class="list is-inset"><li class="row"><span><a href="./privacy.html">개인정보 처리방침</a></span></li><li class="row"><span>버전</span><span class="trail">시제품 0.1</span></li></ul>`;
+    <div class="section-header">정보</div><ul class="list is-inset"><li class="row"><span><a href="./privacy.html">개인정보 처리방침</a></span></li><li class="row"><span>버전</span><span class="trail">시제품 0.1 · ${esc(__BUILD__)}</span></li></ul>`;
 }
 
 /* ---------- 화면: 상세 ---------- */
@@ -520,7 +530,7 @@ document.addEventListener('click', async (e) => {
     case 'logout':
       if (await confirmDialog({ title: '로그아웃할까요?', message: '이 폰에 있는 쿠폰은 그대로 남아요.', ok: '로그아웃' })) { await fb.logout(); }
       break;
-    case 'sync': runSync(); break;
+    case 'sync': runSync(true); break;
     default: break;
   }
 });
@@ -574,7 +584,7 @@ async function boot() {
   try { await purgeExpiredTrash(); } catch (e) { console.warn(e); }
   await reload();
 
-  window.addEventListener('online', runSync);
+  window.addEventListener('online', () => runSync());
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') { runSync(); if (state.view?.type === 'detail') manageWakeLock(true); }
   });
@@ -598,4 +608,5 @@ function registerSW() {
   }).catch((e) => console.warn('sw', e));
 }
 
+['gesturestart', 'gesturechange', 'gestureend'].forEach((t) => document.addEventListener(t, (e) => e.preventDefault()));
 boot();
