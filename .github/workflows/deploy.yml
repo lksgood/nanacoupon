@@ -52,6 +52,43 @@ jobs:
       - id: deployment
         uses: actions/deploy-pages@v4
 
+  # Firebase Hosting(https://nanacoupon.web.app) 배포: 저장소 Secret FIREBASE_SERVICE_ACCOUNT가 있을 때만 돈다.
+  hosting:
+    if: github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-latest
+    env:
+      HAS_SA: ${{ secrets.FIREBASE_SERVICE_ACCOUNT != '' }}
+    steps:
+      - uses: actions/checkout@v4
+        if: env.HAS_SA == 'true'
+      - uses: actions/setup-node@v4
+        if: env.HAS_SA == 'true'
+        with:
+          node-version: 22
+          cache: npm
+      - name: 새 주소용 빌드
+        if: env.HAS_SA == 'true'
+        run: npm ci && npm run build -- --outDir dist-hosting
+        env:
+          APP_BASE: /
+          VITE_FIREBASE_API_KEY: ${{ vars.VITE_FIREBASE_API_KEY }}
+          VITE_FIREBASE_APP_ID: ${{ vars.VITE_FIREBASE_APP_ID }}
+          VITE_FIREBASE_MESSAGING_SENDER_ID: ${{ vars.VITE_FIREBASE_MESSAGING_SENDER_ID }}
+          VITE_FIREBASE_VAPID_KEY: ${{ vars.VITE_FIREBASE_VAPID_KEY }}
+      # 서비스 계정 키는 이 단계에만 넘긴다
+      - name: Hosting 배포
+        if: env.HAS_SA == 'true'
+        env:
+          SA: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: |
+          echo "$SA" > "$RUNNER_TEMP/sa.json"
+          GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/sa.json" npx --yes firebase-tools@14.27.0 deploy --only hosting --project nanacoupon --non-interactive
+          rm -f "$RUNNER_TEMP/sa.json"
+      - name: 건너뜀 안내
+        if: env.HAS_SA != 'true'
+        run: echo "FIREBASE_SERVICE_ACCOUNT Secret이 없어서 Hosting 배포는 건너뛰었어요."
+
   # 보안 규칙 배포: 저장소 Secret FIREBASE_SERVICE_ACCOUNT(서비스 계정 JSON)가 있을 때만 돈다.
   rules:
     if: github.ref == 'refs/heads/main'
@@ -65,13 +102,13 @@ jobs:
         if: env.SA != ''
         run: |
           echo "$SA" > "$RUNNER_TEMP/sa.json"
-          GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/sa.json" npx --yes firebase-tools@latest deploy --only firestore:rules,storage --project nanacoupon --non-interactive
+          GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/sa.json" npx --yes firebase-tools@14.27.0 deploy --only firestore:rules,storage --project nanacoupon --non-interactive
       - name: 알림 서버 함수 배포
         if: env.SA != ''
         continue-on-error: true
         run: |
           npm --prefix functions install --no-audit --no-fund
-          GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/sa.json" npx --yes firebase-tools@latest deploy --only functions --project nanacoupon --non-interactive
+          GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/sa.json" npx --yes firebase-tools@14.27.0 deploy --only functions --project nanacoupon --non-interactive
       - name: 건너뜀 안내
         if: env.SA == ''
         run: echo "FIREBASE_SERVICE_ACCOUNT Secret이 없어서 보안 규칙 배포는 건너뛰었어요."
