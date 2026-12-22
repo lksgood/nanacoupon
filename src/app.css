@@ -2,7 +2,13 @@
    iPhone은 페이지가 스크롤되면 fixed를 위로 밀어 그려서 아래에 틈이 생긴다(src/lib/appShell.js) */
 html{overflow:hidden;overscroll-behavior:none}
 body{position:relative}
+/* 홈 화면 앱에서만: 시계를 누른 것을 알아채려고 페이지를 1px 길게 두고 1px 내려 둔다. 내린 자리에서 body가 화면에 꼭 맞는다 */
+html.tap-top{overflow:hidden scroll;scrollbar-width:none}
+html.tap-top::-webkit-scrollbar{display:none}
+.tap-top .tabbar-wrap{touch-action:none}
 html,body{height:100%;touch-action:manipulation;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+html.tap-top{height:calc(100% + 1px)}
+.tap-top body{height:calc(100% - 1px);margin-top:1px}
 input,textarea{-webkit-user-select:text;user-select:text}
 /* iOS는 16px 미만 입력칸에 포커스하면 화면을 확대한다 */
 input,textarea,select{font-size:16px!important}

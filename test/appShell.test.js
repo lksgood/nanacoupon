@@ -45,7 +45,7 @@ describe('lockPage', () => {
     window.scrollTo = vi.fn((x, y) => { window.scrollY = y; });
     document.body.innerHTML = '<input id="q"><input id="r">';
   });
-  afterEach(() => { stop?.(); vi.useRealTimers(); root.style.cssText = ''; });
+  afterEach(() => { stop?.(); vi.useRealTimers(); root.style.cssText = ''; root.className = ''; });
 
   it('가만히 있으면 아무것도 하지 않는다', () => { stop = lockPage(); fire(window, 'resize'); expect(window.scrollTo).not.toHaveBeenCalled(); });
   it('페이지가 밀리면 바로 처음 자리로 둔다', () => {
@@ -60,6 +60,32 @@ describe('lockPage', () => {
     expect(window.scrollY).toBe(120); expect(root.style.getPropertyValue('--kb')).toBe('339px');
     document.getElementById('r').blur(); vi.runAllTimers();
     expect(window.scrollY).toBe(0); expect(root.style.getPropertyValue('--kb')).toBe('');
+  });
+  describe('시계 누르기', () => {
+    let tap;
+    const start = () => { tap = vi.fn(); stop = lockPage({ onStatusTap: tap }); };
+    const toTop = () => { window.scrollY = 0; fire(window, 'scroll'); };
+    const touch = (name, n) => document.dispatchEvent(Object.assign(new Event(name), { touches: Array(n).fill(1) }));
+    const quiet = () => vi.advanceTimersByTime(1000);
+
+    it('켜면 1px 내려 두고, 0으로 올라가면 한 번 알린 뒤 되돌린다. 다시 눌러도 된다', () => {
+      start(); expect(window.scrollY).toBe(1); quiet();
+      toTop(); toTop(); expect(tap).toHaveBeenCalledTimes(1);
+      quiet(); expect(window.scrollY).toBe(1);
+      toTop(); expect(tap).toHaveBeenCalledTimes(2);
+    });
+    it('손가락으로 민 것과 그 직후는 누르기로 보지 않고 자리만 되돌린다', () => {
+      start(); quiet(); touch('touchstart', 1); toTop(); quiet(); expect(window.scrollY).toBe(0);
+      touch('touchend', 0); quiet(); expect(window.scrollY).toBe(1); expect(tap).not.toHaveBeenCalled();
+      touch('touchstart', 1); touch('touchend', 0); vi.advanceTimersByTime(200); toTop(); expect(tap).not.toHaveBeenCalled();
+    });
+    it('키보드가 닫히거나 화면 크기가 바뀌며 올라간 것은 누르기로 보지 않는다', () => {
+      start(); quiet(); document.getElementById('q').focus(); window.scrollY = 120; fire(window, 'scroll');
+      document.getElementById('q').blur(); toTop(); quiet(); expect(window.scrollY).toBe(1);
+      fire(window, 'resize'); toTop(); quiet();
+      expect(tap).not.toHaveBeenCalled(); expect(window.scrollY).toBe(1);
+    });
+    it('안 켜면 0에 머문다', () => { stop = lockPage(); expect(root.classList.contains('tap-top')).toBe(false); expect(window.scrollTo).not.toHaveBeenCalled(); });
   });
   it('visualViewport가 없어도 된다', () => { window.visualViewport = undefined; expect(() => { stop = lockPage(); }).not.toThrow(); expect(screenReport()).toContain('보임 -'); });
 });

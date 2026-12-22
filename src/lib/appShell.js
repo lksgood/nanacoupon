@@ -16,11 +16,24 @@ export function keyboardHeight({ innerHeight, height, scale, typing }) {
   return h > 100 ? h : 0;
 }
 
-export function lockPage(win = window) {
+// onStatusTap을 주면 화면 맨 위 시계(상태표시줄)를 눌렀을 때 부른다. iOS는 이 누르기를 앱에 알려 주지 않고 페이지만 맨 위로 올린다.
+// 그래서 페이지를 1px만 길게 만들어 1px 내려 두고(app.css의 .tap-top), 손대지 않았는데 0으로 올라가면 누른 것으로 본다.
+const QUIET = 400; // 손가락, 키보드, 화면 크기 변화 뒤 이만큼은 누르기로 보지 않는다
+const PUT_BACK = 300; // 맨 위로 가는 iOS 움직임이 끝난 뒤 1px 자리로 돌린다
+
+export function lockPage({ win = window, onStatusTap = null } = {}) {
   const doc = win.document;
   const root = doc.documentElement;
   const vv = win.visualViewport;
   let kb = 0;
+  const rest = onStatusTap ? 1 : 0; // 페이지가 늘 머무는 자리
+  let atRest = false;
+  let touching = false;
+  let busyAt = -Infinity;
+  let timer = 0;
+  root.classList.toggle('tap-top', !!onStatusTap);
+  const busy = () => { busyAt = win.performance.now(); };
+  const settle = () => { if (!touching && !isTyping(doc.activeElement) && (win.scrollX || win.scrollY !== rest)) win.scrollTo(0, rest); atRest = win.scrollY === rest; };
   function update() {
     const typing = isTyping(doc.activeElement);
     const next = vv ? keyboardHeight({ innerHeight: win.innerHeight, height: vv.height, scale: vv.scale, typing }) : 0;
@@ -29,17 +42,34 @@ export function lockPage(win = window) {
       if (kb) root.style.setProperty('--kb', `${kb}px`); else root.style.removeProperty('--kb');
     }
     // 입력칸을 보여 주려고 iOS가 페이지를 올리는 것만 허용하고, 입력이 끝나면 바로 처음 자리로 둔다
-    if (!typing && (win.scrollX || win.scrollY)) win.scrollTo(0, 0);
+    if (typing) { atRest = false; return; }
+    if (rest && win.scrollY <= 0) { // 0으로 올라간 것은 누르기일 수 있어서 잠시 뒤에 돌린다
+      if (atRest && !touching && win.performance.now() - busyAt > QUIET) onStatusTap();
+      atRest = false;
+      win.clearTimeout(timer);
+      timer = win.setTimeout(settle, PUT_BACK);
+    } else settle();
   }
   const on = [
     [win, 'scroll'], [win, 'resize'], [win, 'pageshow'], [doc, 'visibilitychange'], [doc, 'focusin'],
     ...(vv ? [[vv, 'resize'], [vv, 'scroll']] : []),
   ];
+  const onTouch = (e) => { touching = e.touches.length > 0; busy(); if (!touching) { win.clearTimeout(timer); timer = win.setTimeout(settle, PUT_BACK); } };
   const later = () => win.setTimeout(update, 0); // focusout 때는 아직 입력칸이 활성이고, 다음 칸으로 넘어가는 중일 수도 있다
+  const marks = rest ? [[win, 'resize'], [win, 'pageshow'], [doc, 'visibilitychange'], [doc, 'focusin'], [doc, 'focusout'], ...(vv ? [[vv, 'resize']] : [])] : [];
+  const touches = rest ? ['touchstart', 'touchend', 'touchcancel'] : [];
+  marks.forEach(([t, name]) => t.addEventListener(name, busy, { passive: true })); // update보다 먼저 등록해서 먼저 적힌다
+  touches.forEach((name) => doc.addEventListener(name, onTouch, { passive: true }));
   on.forEach(([t, name]) => t.addEventListener(name, update, { passive: true }));
   doc.addEventListener('focusout', later);
   update();
-  return () => { on.forEach(([t, name]) => t.removeEventListener(name, update)); doc.removeEventListener('focusout', later); };
+  settle();
+  return () => {
+    win.clearTimeout(timer);
+    marks.forEach(([t, name]) => t.removeEventListener(name, busy));
+    touches.forEach((name) => doc.removeEventListener(name, onTouch));
+    on.forEach(([t, name]) => t.removeEventListener(name, update)); doc.removeEventListener('focusout', later);
+  };
 }
 
 // 설정 > 정보에 보이는 화면 크기 값. 틈이 또 생기면 캡처 한 장으로 원인을 좁힐 수 있다
