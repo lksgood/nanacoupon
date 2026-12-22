@@ -12,7 +12,7 @@ GPT·Codex·Claude와 사람이 작업 전에 읽는 공통 안내예요. 문서
 
 ## 앱 개요
 
-나나쿠폰은 가족 2명이 쓰는 기프티콘 보관 앱이에요. iPhone 홈 화면에 추가해서 쓰는 PWA이고, 쿠폰은 각자 따로 봐요(공유 없음). 쿠폰 사진에서 바코드와 유효기간을 읽어 보관하고, 만료 전에 알려 줘요. 주소는 https://nanacoupon.web.app 이고, 옛 주소 https://lksgood.github.io/nanacoupon/ 도 이사가 끝날 때까지 같이 배포해요.
+나나쿠폰은 가족 2명이 쓰는 기프티콘 보관 앱이에요. iPhone 홈 화면에 추가해서 쓰는 PWA이고, 쿠폰은 각자 따로 봐요(공유 없음). 쿠폰 사진에서 바코드와 유효기간을 읽어 보관하고, 만료 전에 알려 줘요. 주소는 https://nanacoupon.web.app 이에요.
 
 ## 기술 스택
 
@@ -20,7 +20,7 @@ GPT·Codex·Claude와 사람이 작업 전에 읽는 공통 안내예요. 문서
 - 기기 저장: Dexie(IndexedDB). 기기가 항상 먼저고, 로그인하면 서버에 백업(평소에는 서버를 읽지 않음)
 - 바코드: zxing-wasm, 사진 글자 읽기: tesseract.js(첫 사용 때 약 12MB 내려받음)
 - 서버: Firebase(프로젝트 `nanacoupon`). Auth 구글 로그인, Firestore(서울, 쿠폰 정보), Storage(US-WEST1, 사진), 만료 알림용 Cloud Functions와 웹 푸시(FCM)
-- 호스팅: GitHub Pages, 배포는 GitHub Actions
+- 호스팅: Firebase Hosting, 배포는 GitHub Actions
 - 테스트: vitest(`test/`)
 
 ## 권한과 접근
@@ -47,7 +47,7 @@ GPT·Codex·Claude와 사람이 작업 전에 읽는 공통 안내예요. 문서
 
 - 명령: `npm ci`, `npm test`, `npm run build`
 - 작업 하나에 PR 하나. PR을 만들기 전에 `npm test`와 `npm run build`를 통과시켜요.
-- 통과하면 main에 squash 병합해요. main에 병합하면 GitHub Actions(`.github/workflows/deploy.yml`)가 테스트·빌드 후 Pages에 배포해요. 배포 성공을 Actions 결과로 확인해요.
+- 통과하면 main에 squash 병합해요. main에 병합하면 GitHub Actions(`.github/workflows/deploy.yml`)가 테스트·빌드 후 Firebase Hosting에 배포해요. 배포 성공을 Actions 결과로 확인해요.
 - 앱을 바꾸는 작업은 `package.json` 버전(v0.x.y)을 올리고 `release-notes.json` 맨 위에 항목을 추가해요(둘이 맞는지 `test/releaseNotes.test.js`가 확인해요).
 - 모든 작업이 끝나면 이 문서들을 같이 갱신해요: 작업현황(끝난 일·남은 일), 기획서 맨 위(만든 것·정한 것·확인할 것), 결정사항(새 결정과 이유). 같은 내용을 여러 문서에 쓰지 말고 기준 문서를 링크해요.
 - 글은 한국어 해요체로 써요.
