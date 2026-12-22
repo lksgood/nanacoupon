@@ -759,17 +759,18 @@ function sameCouponOf(v, draft = v.draft, coupons = state.coupons) {
   return findSameCoupon(draft, coupons, v.editId ? coupons.find((x) => x.id === v.editId) : null);
 }
 const inTrash = (c) => c.status === 'trashed';
-const sameText = ({ coupon: c }) => `${inTrash(c) ? '휴지통에' : '이미'} 있는 쿠폰이에요: ${c.productName}`;
+// 새로 넣는 중이면 저장 버튼이 건너뛰기로 바뀐다. 고치는 중에는 건너뛸 것이 없어서 저장을 막기만 한다
+const sameText = (v, { coupon: c }) => `${inTrash(c) ? '휴지통에' : '이미'} 있는 ${v.editId ? `쿠폰이에요: ${c.productName}` : '쿠폰이니 건너뛸게요'}`;
+const mainButton = (v, same) => (same && !v.editId ? { action: 'form-skip', label: '건너뛰기' } : { action: 'form-save', label: '저장' });
 // 왜 저장할 수 없는지와 어느 쿠폰과 같은지. 쿠폰을 누르면 그 쿠폰으로 가고, 뒤로 누르면 적던 화면으로 돌아온다
 function sameHtml(v, same) {
   if (!same) return '';
   const { coupon: c, by } = same;
   const why = by === 'code' ? `바코드 번호가 같아요. ${v.draft.imageBlob ? '번호가 잘못 읽혔으면 아래에서 고쳐 주세요.' : '번호를 다시 확인해 주세요.'}` : `사진이 똑같아요.${codeKey(c.barcodeValue) ? ' 다른 쿠폰이면 아래에 바코드 번호를 적어 주세요.' : ''}`;
   const when = inTrash(c) ? `${formatDay(c.trashedAt)} ${c.trashReason === 'used' ? '사용 완료' : '삭제'}` : formatExpiry(c.expiryDate);
-  return `<div class="card stack samecard"><div><div class="t-headline">${inTrash(c) ? '휴지통에 있는 쿠폰이에요' : '이미 있는 쿠폰이에요'}</div><div class="t-footnote">${why}${inTrash(c) ? ' 다시 쓰려면 아래 쿠폰을 눌러 되돌려 주세요.' : ''}</div></div>
+  return `<div class="card stack samecard"><div><div class="t-headline">${inTrash(c) ? '휴지통에' : '이미'} 있는 쿠폰${v.editId ? '이에요' : '이니 건너뛸게요'}</div><div class="t-footnote">${why}${inTrash(c) ? ' 다시 쓰려면 아래 쿠폰을 눌러 되돌려 주세요.' : ''}</div></div>
     <button class="couponbox box-${boxColorFor(c.id)}" data-action="same-open" data-id="${esc(c.id)}"><span class="thumbwrap"><span class="thumb">${thumbImg(c)}</span></span>
-      <span class="txt"><span class="brand">${esc(c.issuer)}</span><span class="name">${esc(c.productName)}</span><span class="date">${esc(when)}</span></span>${ico('chevron-right', 'ico--sm')}</button>
-    ${v.queue.length > 1 && !v.editId ? '<button class="btn btn-bordered btn-block" data-action="form-skip">이 사진 건너뛰기</button>' : ''}</div>`;
+      <span class="txt"><span class="brand">${esc(c.issuer)}</span><span class="name">${esc(c.productName)}</span><span class="date">${esc(when)}</span></span>${ico('chevron-right', 'ico--sm')}</button></div>`;
 }
 const sayForm = (text) => $app.querySelectorAll('.form-err').forEach((el) => { el.textContent = text; });
 // 적는 동안에는 화면을 다시 그리지 않고 안내만 바꾼다. 안내가 생기거나 없어져도 적던 칸은 제자리에 둔다
@@ -779,17 +780,20 @@ function showSame(v, same) {
   const html = sameHtml(v, same);
   const field = slot.closest('.screen').contains(document.activeElement) ? document.activeElement : null;
   const before = field?.getBoundingClientRect().top;
-  sayForm(same ? sameText(same) : '');
+  sayForm(same ? sameText(v, same) : '');
+  const { action, label } = mainButton(v, same);
+  $app.querySelectorAll('.form-main').forEach((b) => { b.dataset.action = action; b.textContent = label; });
   if (slot.dataset.shown !== html) { slot.innerHTML = html; slot.dataset.shown = html; hydrateImages(slot); }
   if (field) slot.closest('.screen').scrollTop += field.getBoundingClientRect().top - before;
 }
 function formHtml(v) {
   const d = v.draft;
   const same = sameCouponOf(v);
+  const { action, label } = mainButton(v, same);
   const idx = v.queue.length > 1 ? `<span class="t-footnote">${v.index + 1} / ${v.queue.length}</span>` : '';
   const field = (id, label, value, extra = '', help = '') => `<div class="field"><span class="lbl">${label}</span><label class="textfield"><input id="f-${id}" value="${esc(value)}" ${extra}></label>${help ? `<span class="help">${help}</span>` : ''}</div>`;
-  return { top: `<div class="navbar"><button class="btn btn-plain" data-action="form-cancel">취소</button><span class="nb-title">${v.editId ? '정보 고치기' : '쿠폰 확인'}</span><button class="btn btn-plain quicksave" data-action="form-save">저장</button></div><div class="form-err t-footnote" role="alert">${same ? esc(sameText(same)) : ''}</div>`, // 위의 저장과 오류 글은 글자를 적는 동안에만 보인다
-    bottom: `<div class="form-err t-footnote" role="alert">${same ? esc(sameText(same)) : ''}</div><button class="btn btn-filled btn-lg btn-block" data-action="form-save">저장</button>`,
+  return { top: `<div class="navbar"><button class="btn btn-plain" data-action="form-cancel">취소</button><span class="nb-title">${v.editId ? '정보 고치기' : '쿠폰 확인'}</span><button class="btn btn-plain quicksave form-main" data-action="${action}">${label}</button></div><div class="form-err t-footnote" role="alert">${same ? esc(sameText(v, same)) : ''}</div>`, // 위의 저장과 오류 글은 글자를 적는 동안에만 보인다
+    bottom: `<div class="form-err t-footnote" role="alert">${same ? esc(sameText(v, same)) : ''}</div><button class="btn btn-filled btn-lg btn-block form-main" data-action="${action}">${label}</button>`,
     body: `<div class="pad mt stack">
       ${idx}
       ${ocrNote(d)}
@@ -1041,6 +1045,7 @@ async function runOcr(drafts) {
       d.ocr = 'done';
     } catch (e) {
       console.warn('ocr failed', e);
+      if (state.view?.draft === d) Object.assign(d, readForm()); // 못 읽었을 때도 그동안 적은 글자는 남긴다
       d.ocr = 'failed';
       d.ocrWhy = e?.code === 'download' || ocrStatus?.step === 'download' ? 'download' : '';
     }
@@ -1096,8 +1101,7 @@ async function saveForm() {
 async function saveDraft() {
   const v = state.view;
   const f = readForm();
-  const say = sayForm;
-  say('');
+  const say = sayForm; // 먼저 비우지 않는다. 비웠다가 같은 글을 다시 쓰면 아래 칸이 줄었다 늘어 깜빡인다
   if (f.expiryDate && !isValidDateStr(f.expiryDate)) { say('날짜를 다시 확인해 주세요'); return; }
   if (!f.productName.trim() && !f.barcodeValue && !v.draft.imageBlob) { say('이름이나 바코드 번호를 적어 주세요'); return; }
   try {
@@ -1110,6 +1114,7 @@ async function saveDraft() {
       if (!document.documentElement.classList.contains('typing')) scrollTop();
       return;
     }
+    say('');
     document.activeElement?.blur(); // 적던 칸이 사라지기 전에 키보드를 내린다
     if (v.editId) {
       const cur = state.coupons.find((x) => x.id === v.editId);
@@ -1145,6 +1150,18 @@ async function saveDraft() {
   }
 }
 
+// 이미 있는 쿠폰은 저장하지 않고 넘어간다
+async function skipDraft() {
+  if (saving) return;
+  saving = true;
+  try {
+    document.activeElement?.blur();
+    await nextInQueue(state.view);
+    toast('건너뛰었어요');
+    render();
+    scrollTop();
+  } finally { saving = false; }
+}
 // 여러 장을 고른 중이면 다음 장으로, 마지막이면 홈으로. 다음 장이 있으면 true
 async function nextInQueue(v) {
   const draft = v.queue[v.index + 1];
@@ -1407,7 +1424,7 @@ document.addEventListener('click', async (e) => {
     case 'open': state.view = { type: 'detail', id }; render(); scrollTop(); break;
     case 'back': leaveDetail(); render(); break;
     case 'same-open': Object.assign(state.view.draft, readForm()); state.view = { type: 'detail', id, back: state.view }; render(); scrollTop(); break;
-    case 'form-skip': if (!saving) { saving = true; try { await nextInQueue(state.view); } finally { saving = false; } render(); scrollTop(); } break;
+    case 'form-skip': skipDraft(); break;
     case 'notes': state.view = { type: 'notes' }; render(); scrollTop(); loadNoteEdits(); break;
     case 'note-add': openNoteEditor(); break;
     case 'note-edit': openNoteEditor(el.dataset.v); break;
