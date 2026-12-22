@@ -27,6 +27,7 @@ import { shrinkImage, decode, toImageData, suggestProductRegion, cropSquare, cro
 import * as fb from './lib/firebase.js';
 import { releases } from './lib/releaseNotes.js';
 import { syncNow, pendingCount, lastSyncAt } from './lib/syncRunner.js';
+import { keepViewport } from './lib/viewportKeeper.js';
 
 const $app = document.getElementById('app');
 const $overlay = document.getElementById('overlay');
@@ -1278,4 +1279,5 @@ function registerSW() {
 }
 
 ['gesturestart', 'gesturechange', 'gestureend'].forEach((t) => document.addEventListener(t, (e) => e.preventDefault()));
+keepViewport({ app: $app, standalone: window.matchMedia('(display-mode: standalone)').matches || !!navigator.standalone });
 boot();
