@@ -9,11 +9,11 @@ export function attachBarcodeDrag({ onStart, onDrop }) {
   let drag = null;
 
   function place() {
-    const { el, all, boxes, from, base, shift } = drag;
+    const { el, all, boxes, from, base, shift, scroller } = drag;
     const last = boxes.at(-1);
     const min = boxes[0].top - boxes[from].top;
     const max = last.top + last.height - boxes[from].top - boxes[from].height;
-    const dy = Math.max(min, Math.min(max, drag.clientY + window.scrollY - base));
+    const dy = Math.max(min, Math.min(max, drag.clientY + scroller.scrollTop - base));
     drag.to = dropIndex(boxes, from, dy);
     all.forEach((b, i) => {
       let y = 0;
@@ -26,12 +26,14 @@ export function attachBarcodeDrag({ onStart, onDrop }) {
 
   function autoScroll() {
     if (!drag) return;
-    const dir = drag.clientY < EDGE ? -1 : drag.clientY > window.innerHeight - EDGE ? 1 : 0;
+    const { scroller } = drag;
+    const view = scroller.getBoundingClientRect();
+    const dir = drag.clientY < view.top + EDGE ? -1 : drag.clientY > view.bottom - EDGE ? 1 : 0;
     // 누르자마자 움직이지 않게, 손가락이 실제로 움직인 뒤에만 스크롤한다
     if (dir && drag.moved) {
-      const before = window.scrollY;
-      window.scrollBy(0, dir * SPEED);
-      if (window.scrollY !== before) place();
+      const before = scroller.scrollTop;
+      scroller.scrollTop += dir * SPEED;
+      if (scroller.scrollTop !== before) place();
     }
     drag.raf = requestAnimationFrame(autoScroll);
   }
@@ -52,16 +54,17 @@ export function attachBarcodeDrag({ onStart, onDrop }) {
     if (!el || drag || e.button > 0) return;
     const root = el.parentElement;
     const all = [...root.children];
+    const scroller = root.closest('.screen'); // 페이지가 아니라 이 칸이 스크롤된다
     const before = el.getBoundingClientRect().top;
     onStart();
     root.classList.add('is-moving');
     el.classList.add('is-held');
-    const boxes = all.map((b) => { const r = b.getBoundingClientRect(); return { top: r.top + window.scrollY, height: r.height }; });
+    const boxes = all.map((b) => { const r = b.getBoundingClientRect(); return { top: r.top + scroller.scrollTop, height: r.height }; });
     const from = all.indexOf(el);
     const gap = parseFloat(getComputedStyle(root).rowGap) || 0;
     // 상자에서 떨어지며 칸이 조금 밀리는 만큼 빼서, 누른 순간 손잡이가 손가락 밑에 그대로 있게 한다
     const base = e.clientY + boxes[from].top - before;
-    drag = { id: e.pointerId, root, el, all, boxes, from, to: from, base, shift: boxes[from].height + gap, clientY: e.clientY, startY: e.clientY, moved: false };
+    drag = { id: e.pointerId, root, scroller, el, all, boxes, from, to: from, base, shift: boxes[from].height + gap, clientY: e.clientY, startY: e.clientY, moved: false };
     place();
     drag.raf = requestAnimationFrame(autoScroll);
   });

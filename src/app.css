@@ -1,12 +1,17 @@
+/* 페이지는 스크롤하지 않고 .screen만 스크롤한다. 떠 있는 것도 fixed 대신 body 기준 absolute로 둔다.
+   iPhone은 페이지가 스크롤되면 fixed를 위로 밀어 그려서 아래에 틈이 생긴다(src/lib/appShell.js) */
+html{overflow:hidden;overscroll-behavior:none}
+body{position:relative}
 html,body{height:100%;touch-action:manipulation;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 input,textarea{-webkit-user-select:text;user-select:text}
 /* iOS는 16px 미만 입력칸에 포커스하면 화면을 확대한다 */
 input,textarea,select{font-size:16px!important}
 body{background:var(--bg);color:var(--label);font:400 16px var(--font-body);-webkit-text-size-adjust:100%;-webkit-tap-highlight-color:transparent;overscroll-behavior-y:none}
-#app{max-width:560px;margin:0 auto;min-height:100dvh;display:flex;flex-direction:column;background:var(--bg);position:relative}
-.screen{flex:1;padding-top:var(--safe-top);padding-bottom:24px;overflow-x:hidden}
+#app{max-width:560px;margin:0 auto;height:100%;display:flex;flex-direction:column;background:var(--bg);position:relative}
+.screen{flex:1;min-height:0;padding-top:var(--safe-top);padding-bottom:24px;overflow-x:hidden;overflow-y:auto;overscroll-behavior-y:contain}
+.screen::after{content:"";display:block;height:var(--kb,0px)} /* 키보드가 가린 만큼 더 내려 볼 수 있게 */
 .screen.has-tabbar{padding-bottom:96px}
-.tabbar-wrap{position:fixed;left:0;right:0;bottom:0;max-width:560px;margin:0 auto;z-index:20}
+.tabbar-wrap{position:absolute;left:0;right:0;bottom:0;max-width:560px;margin:0 auto;z-index:20}
 .stack{display:flex;flex-direction:column;gap:var(--sp-12)}
 .pad{padding:0 var(--layout-gutter)}
 .mt{margin-top:var(--sp-16)}
@@ -29,15 +34,15 @@ a{color:var(--link)}
 .row-gap>*{flex:1}
 .banner{margin:0 var(--layout-gutter) var(--sp-12)}
 .banner .t-footnote{margin-top:4px}
-.overlay-scrim{position:fixed;inset:0;background:var(--scrim);z-index:50;display:flex;align-items:flex-end;justify-content:center}
+.overlay-scrim{position:absolute;inset:0;background:var(--scrim);z-index:50;display:flex;align-items:flex-end;justify-content:center}
 .overlay-scrim.center{align-items:center}
 .overlay-scrim .sheet{width:100%;max-width:560px;max-height:calc(100% - var(--safe-top));overflow-y:auto;overscroll-behavior:contain;padding-bottom:calc(var(--sp-24) + var(--safe-bottom))}
-.viewer{position:fixed;inset:0;background:#111;z-index:60;display:flex;flex-direction:column}
+.viewer{position:absolute;inset:0;background:#111;z-index:60;display:flex;flex-direction:column}
 .viewer .vbar{display:flex;justify-content:flex-end;padding:calc(var(--safe-top) + 8px) 12px 8px}
 .viewer img{flex:1;min-height:0;object-fit:contain;width:100%}
-#toast{position:fixed;left:50%;bottom:calc(96px + var(--safe-bottom));transform:translateX(-50%) translateY(20px);background:var(--ink);color:#fff;font:400 14px var(--font-body);padding:10px 16px;border-radius:var(--r-md);opacity:0;pointer-events:none;transition:.2s;z-index:80;max-width:90%;text-align:center}
+#toast{position:absolute;left:50%;bottom:calc(96px + var(--safe-bottom));transform:translateX(-50%) translateY(20px);background:var(--ink);color:#fff;font:400 14px var(--font-body);padding:10px 16px;border-radius:var(--r-md);opacity:0;pointer-events:none;transition:.2s;z-index:80;max-width:90%;text-align:center}
 #toast.show{opacity:.96;transform:translateX(-50%)}
-.center-screen{min-height:100dvh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:var(--sp-16);padding:var(--sp-32);text-align:center}
+.center-screen{flex:1;min-height:0;overflow-y:auto;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:var(--sp-16);padding:var(--sp-32);text-align:center}
 .center-screen .logo{width:96px;height:96px;border-radius:24px;border:var(--outline);box-shadow:var(--elev-2)}
 .draftbar{display:flex;align-items:center;justify-content:space-between;margin:0 var(--layout-gutter)}
 .preview-barcode{border:var(--outline);border-radius:var(--r-md);overflow:hidden;background:#fff;padding:6px}
@@ -105,7 +110,7 @@ input[type=date]{min-height:30px;font:400 16px var(--font-body)}
 /* 바코드 가로 크게 보기: iOS 홈 화면 앱은 화면 회전 고정을 못 풀어서, 화면을 직접 90도 돌려 그린다.
    iOS는 100vh에 상태표시줄 높이까지 넣어서 아래로 밀리므로, 실제 화면 상자(cqw/cqh)를 기준으로 잰다.
    안내와 번호 줄의 높이를 같게 해서 막대가 정확히 가운데 오고, 막대 양 끝은 계산대에서 읽히게 흰 여백을 남긴다 */
-.bcfull{position:fixed;inset:var(--safe-top) 0 0;box-shadow:0 0 0 100px #fff;container-type:size;background:#fff;z-index:60;overflow:hidden}
+.bcfull{position:absolute;inset:var(--safe-top) 0 0;box-shadow:0 0 0 100px #fff;container-type:size;background:#fff;z-index:60;overflow:hidden}
 .bcrot{position:absolute;top:0;left:100cqw;width:100cqh;height:100cqw;transform-origin:top left;transform:rotate(90deg);display:grid;grid-template-rows:32px minmax(0,1fr) 32px;gap:6px;padding:8px 3.6cqh;justify-items:center;align-items:center}
 .bcrot img{width:100%;height:100%;min-height:0;object-fit:contain;display:block}
 .bcrot img.is-bars{object-fit:fill}
@@ -114,7 +119,7 @@ input[type=date]{min-height:30px;font:400 16px var(--font-body)}
 .barcode-img{cursor:zoom-in}
 
 /* 앱 잠금: 화면을 꽉 채우고 안내와 숫자판을 가운데 모아요. 누르는 즉시 반응하도록 transition 없음 */
-#lock{position:fixed;inset:0;z-index:200;background:var(--bg,#F0E8FF);display:flex;justify-content:center;overflow:hidden;-webkit-user-select:none;user-select:none}
+#lock{position:absolute;inset:0;z-index:200;background:var(--bg,#F0E8FF);display:flex;justify-content:center;overflow:hidden;-webkit-user-select:none;user-select:none}
 #lock[hidden]{display:none}
 .lockbox{width:100%;max-width:520px;height:100%;padding:calc(var(--safe-top) + 16px) 24px calc(16px + var(--safe-bottom));display:flex;flex-direction:column;align-items:center;justify-content:center;gap:clamp(16px,5vh,44px);text-align:center}
 .lk-head{display:flex;flex-direction:column;align-items:center;gap:12px;flex:none}
@@ -253,9 +258,6 @@ input[type=date]{min-height:30px;font:400 16px var(--font-body)}
 .catchip[aria-pressed="true"]{background:var(--box-lemon)}
 .picseg .seg:focus-visible,.catfield:focus-visible,.cat:focus-visible,.catchip:focus-visible{outline:3px solid var(--ring);outline-offset:-3px}
 @media (max-width:360px){.catgrid{gap:8px}.cat{font-size:11.5px}} /* 좁은 폰에서 "상품권·금액권"이 칸을 넘지 않게 */
-
-/* iOS가 화면 기준을 어긋난 채 남겼을 때(src/lib/viewportKeeper.js) 화면에 고정한 것들을 어긋난 만큼 내려 화면 끝에 맞춘다 */
-.vv-shifted :is(.tabbar-wrap,.overlay-scrim,.viewer,.bcfull,#toast,#lock){translate:0 var(--vv-shift)}
 
 /* 새 버전 알림 줄: 하단 메뉴 바로 위 */
 .update-bar{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 var(--sp-16,16px) 10px;padding:10px 10px 10px 16px;background:var(--box-lemon);color:var(--label);border:var(--outline);border-radius:var(--r-lg,16px);font:400 15px var(--font-body)}

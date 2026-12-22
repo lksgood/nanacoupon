@@ -1,0 +1,65 @@
+// @vitest-environment jsdom
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { isTyping, keyboardHeight, lockPage, screenReport } from '../src/lib/appShell.js';
+
+describe('화면 구조', () => {
+  const read = (f) => readFileSync(`src/${f}`, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+  it('position:fixed를 쓰지 않는다(iPhone에서 아래에 틈이 생기는 원인)', () => {
+    ['app.css', 'tokens.css', 'main.js'].forEach((f) => expect(read(f)).not.toMatch(/position:\s*fixed/));
+  });
+  it('페이지 스크롤에 기대는 코드가 없다', () => {
+    ['main.js', 'lib/barcodeDrag.js', 'lib/sectionDrag.js'].forEach((f) => expect(read(f)).not.toMatch(/window\.(scroll|innerHeight)/));
+  });
+});
+
+describe('isTyping', () => {
+  const el = (html) => { const d = document.createElement('div'); d.innerHTML = html; return d.firstChild; };
+  it('글자나 날짜를 넣는 칸만 입력 중으로 본다', () => {
+    ['<input>', '<input type="date">', '<textarea></textarea>', '<select></select>'].forEach((h) => expect(isTyping(el(h))).toBe(true));
+    ['<input type="checkbox">', '<input type="file">', '<button></button>'].forEach((h) => expect(isTyping(el(h))).toBe(false));
+    expect(isTyping(null)).toBe(false);
+  });
+});
+
+describe('keyboardHeight', () => {
+  const open = { innerHeight: 879, height: 540, scale: 1, typing: true };
+  it('입력 중에 가린 높이', () => { expect(keyboardHeight(open)).toBe(339); });
+  it('100px까지는 키보드로 보지 않는다', () => {
+    expect(keyboardHeight({ ...open, height: 779 })).toBe(0);
+    expect(keyboardHeight({ ...open, height: 778 })).toBe(101);
+  });
+  it('입력이 끝났거나 확대한 상태면 0', () => {
+    expect(keyboardHeight({ ...open, typing: false })).toBe(0);
+    expect(keyboardHeight({ ...open, scale: 2 })).toBe(0);
+  });
+});
+
+describe('lockPage', () => {
+  let vv; let stop; const root = document.documentElement;
+  const fire = (t, name) => t.dispatchEvent(new Event(name));
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vv = Object.assign(new EventTarget(), { offsetTop: 0, height: 879, scale: 1 });
+    window.visualViewport = vv; window.innerHeight = 879; window.scrollX = 0; window.scrollY = 0;
+    window.scrollTo = vi.fn((x, y) => { window.scrollY = y; });
+    document.body.innerHTML = '<input id="q"><input id="r">';
+  });
+  afterEach(() => { stop?.(); vi.useRealTimers(); root.style.cssText = ''; });
+
+  it('가만히 있으면 아무것도 하지 않는다', () => { stop = lockPage(); fire(window, 'resize'); expect(window.scrollTo).not.toHaveBeenCalled(); });
+  it('페이지가 밀리면 바로 처음 자리로 둔다', () => {
+    stop = lockPage(); window.scrollY = 68; fire(window, 'scroll');
+    expect(window.scrollY).toBe(0);
+  });
+  it('입력 중에는 두고 여백을 주며, 끝나면 되돌리고 여백을 없앤다', () => {
+    stop = lockPage(); document.getElementById('q').focus();
+    vv.height = 540; window.scrollY = 120; fire(vv, 'resize');
+    expect(window.scrollTo).not.toHaveBeenCalled(); expect(root.style.getPropertyValue('--kb')).toBe('339px');
+    document.getElementById('r').focus(); vi.runAllTimers(); // 다음 칸으로 넘어가도 유지
+    expect(window.scrollY).toBe(120); expect(root.style.getPropertyValue('--kb')).toBe('339px');
+    document.getElementById('r').blur(); vi.runAllTimers();
+    expect(window.scrollY).toBe(0); expect(root.style.getPropertyValue('--kb')).toBe('');
+  });
+  it('visualViewport가 없어도 된다', () => { window.visualViewport = undefined; expect(() => { stop = lockPage(); }).not.toThrow(); expect(screenReport()).toContain('보임 -'); });
+});
