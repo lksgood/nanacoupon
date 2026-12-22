@@ -15,8 +15,12 @@ export async function setSetting(key, value) {
   await db.settings.put({ key, value });
 }
 
+// 이 폰의 데이터를 비우거나 새로 올리게 표시할 때마다 오른다. 그때 돌고 있던 동기화는 옛 결과를 더 쓰지 않고 멈춘다.
+export let resetCount = 0;
+
 // 이 폰의 쿠폰과 이미지, 동기화 기록을 지운다. 화면 설정(만료 임박 기준, 잠금 등)은 남긴다.
 export async function clearLocalData() {
+  resetCount++;
   await db.transaction('rw', db.coupons, db.images, db.settings, async () => {
     await db.coupons.clear();
     await db.images.clear();
@@ -26,7 +30,12 @@ export async function clearLocalData() {
   });
 }
 
-// 서버 데이터를 지운 뒤 다시 로그인하면 이 폰의 사진을 새로 올리게 한다.
-export async function markPhotosUnsent() {
-  await db.images.toCollection().modify({ sent: 0, stored: 0 });
+// 서버 데이터를 지운 뒤 다시 로그인하면 이 폰의 쿠폰과 사진을 새로 올리게 한다.
+export async function markAllUnsent() {
+  resetCount++;
+  await db.transaction('rw', db.coupons, db.images, db.settings, async () => {
+    await db.coupons.toCollection().modify({ dirty: 1 });
+    await db.images.toCollection().modify({ sent: 0, stored: 0 });
+    await db.settings.where('key').startsWith('syncPoint:').delete();
+  });
 }

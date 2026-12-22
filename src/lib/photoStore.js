@@ -65,7 +65,7 @@ export async function queuePhotoDelete(uid, imageId) {
     if (!ids.includes(imageId)) await setSetting(deleteKey(uid), [...ids, imageId]);
   });
 }
-async function flushDeletes(uid) {
+export async function flushDeletes(uid) {
   const ids = await getSetting(deleteKey(uid), []);
   if (!ids.length) return;
   const gone = new Set(ids);

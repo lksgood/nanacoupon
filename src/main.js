@@ -6,7 +6,7 @@ import './tokens.css';
 import './app.css';
 import zxingWasmUrl from 'zxing-wasm/reader/zxing_reader.wasm?url';
 
-import { db, getSetting, setSetting, clearLocalData, markPhotosUnsent } from './lib/db.js';
+import { db, getSetting, setSetting, clearLocalData, markAllUnsent } from './lib/db.js';
 import {
   boxColorFor, compareByExpiry, matchesQuery, isExpiring, parseThreshold, THRESHOLD_MIN, THRESHOLD_MAX, createCoupon, updateCoupon,
   trashCoupon, restoreCoupon, purgeCoupon, purgeExpiredTrash, listCoupons,
@@ -28,6 +28,7 @@ import * as fb from './lib/firebase.js';
 import { releases } from './lib/releaseNotes.js';
 import { findUpdate, applyUpdate, CHECK_EVERY_MS } from './lib/appUpdate.js';
 import { syncNow, pendingCount, lastSyncAt } from './lib/syncRunner.js';
+import { tidyTombstones } from './lib/tombstones.js';
 import { fetchPhoto, movePhotos, stopMovingPhotos, forgetStorageProblem, photoCounts, storageProblem, problemText } from './lib/photoStore.js';
 import { keepViewport } from './lib/viewportKeeper.js';
 
@@ -207,8 +208,10 @@ async function runSync(manual = false) {
   const hadNone = (await db.coupons.count()) === 0; // 새로 설치했거나 비운 폰이면 끝난 뒤 불러온 결과를 알려 준다
   if (manual) { toast('동기화 중…'); await forgetStorageProblem(); }
   renderAfterSync();
+  let tombstones = [];
   try {
-    const r = await withTimeout(syncNow(state.user.uid), 60000);
+    const r = await withTimeout(syncNow(state.user.uid, { full: manual }), 60000);
+    tombstones = r.tombstones || [];
     state.imagesPending = r.pendingImages || 0;
     if (r.failed?.length) state.syncError = `${r.failed.length}건을 동기화하지 못했어요 (${r.failed[0].error})`;
     if (hadNone && r.pulled > 0) {
@@ -228,18 +231,20 @@ async function runSync(manual = false) {
   await reload();
   await refreshPhotoCounts();
   renderAfterSync();
-  moveToStorage();
+  moveToStorage(tombstones);
 }
 async function refreshPhotoCounts() {
   state.photos = { ...(await photoCounts()), problem: await storageProblem() };
 }
 // 쿠폰 동기화가 끝난 뒤 뒤에서 돈다. 설정 화면을 보고 있을 때만 숫자를 새로 그린다
-async function moveToStorage() {
+async function moveToStorage(tombstones) {
   if (!state.user) return;
+  const { uid } = state.user;
   try {
-    await movePhotos(state.user.uid);
+    await movePhotos(uid);
     await refreshPhotoCounts();
   } catch (e) { console.warn('photo move failed', e); }
+  try { if (state.user?.uid === uid) await tidyTombstones(uid, tombstones); } catch (e) { console.warn('tidy failed', e); }
   if (state.tab === 'settings' && !state.view) render();
 }
 
@@ -1208,7 +1213,7 @@ document.addEventListener('click', async (e) => {
         try {
           await stopMovingPhotos();
           const { count: n, storageError } = await fb.deleteAllUserData(state.user.uid);
-          await markPhotosUnsent();
+          await markAllUnsent();
           if (storageError) { // 계정을 지우면 남은 사진을 지울 수 없게 되므로 로그인 기록은 남긴다
             await fb.logout();
             noticeDialog({ title: '사진을 다 지우지 못했어요', message: `쿠폰 정보는 지웠지만 저장소의 사진이 남았을 수 있어요 (${storageError}). 다시 로그인해서 한 번 더 지워 주세요.` });
