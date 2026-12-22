@@ -36,7 +36,7 @@ import { findUpdate, applyUpdate, CHECK_EVERY_MS } from './lib/appUpdate.js';
 import { syncNow, needsSync, pendingCount, lastSyncAt } from './lib/syncRunner.js';
 import { tidyServer } from './lib/tombstones.js';
 import { fetchPhoto, movePhotos, stopMovingPhotos, forgetStorageProblem, photoCounts, storageProblem, problemText } from './lib/photoStore.js';
-import { lockPage, revealField, scrollToTop } from './lib/appShell.js';
+import { liftField, lockPage, scrollToTop } from './lib/appShell.js';
 import { suggestProductRegion, findParts, partAt, squareAround } from './lib/product.js';
 import { guardScroll } from './lib/scrollGuard.js';
 
@@ -753,8 +753,8 @@ function formHtml(v) {
   const d = v.draft;
   const idx = v.queue.length > 1 ? `<span class="t-footnote">${v.index + 1} / ${v.queue.length}</span>` : '';
   const field = (id, label, value, extra = '', help = '') => `<div class="field"><span class="lbl">${label}</span><label class="textfield"><input id="f-${id}" value="${esc(value)}" ${extra}></label>${help ? `<span class="help">${help}</span>` : ''}</div>`;
-  return { top: `<div class="navbar"><button class="btn btn-plain" data-action="form-cancel">취소</button><span class="nb-title">${v.editId ? '정보 고치기' : '쿠폰 확인'}</span></div>`,
-    bottom: '<div id="form-err" class="err t-footnote" role="alert"></div><button class="btn btn-filled btn-lg btn-block" data-action="form-save">저장</button>',
+  return { top: `<div class="navbar"><button class="btn btn-plain" data-action="form-cancel">취소</button><span class="nb-title">${v.editId ? '정보 고치기' : '쿠폰 확인'}</span><button class="btn btn-plain quicksave" data-action="form-save">저장</button></div><div class="form-err t-footnote" role="alert"></div>`, // 위의 저장과 오류 글은 글자를 적는 동안에만 보인다
+    bottom: '<div class="form-err t-footnote" role="alert"></div><button class="btn btn-filled btn-lg btn-block" data-action="form-save">저장</button>',
     body: `<div class="pad mt stack">
       ${idx}
       ${ocrNote(d)}
@@ -1053,10 +1053,11 @@ async function saveForm() {
 async function saveDraft() {
   const v = state.view;
   const f = readForm();
-  const err = document.getElementById('form-err');
-  err.textContent = '';
-  if (f.expiryDate && !isValidDateStr(f.expiryDate)) { err.textContent = '날짜를 다시 확인해 주세요'; return; }
-  if (!f.productName.trim() && !f.barcodeValue && !v.draft.imageBlob) { err.textContent = '이름이나 바코드 번호를 적어 주세요'; return; }
+  const say = (text) => $app.querySelectorAll('.form-err').forEach((el) => { el.textContent = text; });
+  say('');
+  if (f.expiryDate && !isValidDateStr(f.expiryDate)) { say('날짜를 다시 확인해 주세요'); return; }
+  if (!f.productName.trim() && !f.barcodeValue && !v.draft.imageBlob) { say('이름이나 바코드 번호를 적어 주세요'); return; }
+  document.activeElement?.blur(); // 적던 칸이 사라지기 전에 키보드를 내린다
   try {
     if (v.editId) {
       const cur = state.coupons.find((x) => x.id === v.editId);
@@ -1096,7 +1097,7 @@ async function saveDraft() {
     await afterChange();
   } catch (e) {
     console.error(e);
-    err.textContent = e?.name === 'QuotaExceededError' ? '저장 공간이 부족해요' : '저장하지 못했어요. 다시 해 주세요';
+    say(e?.name === 'QuotaExceededError' ? '저장 공간이 부족해요' : '저장하지 못했어요. 다시 해 주세요');
   }
 }
 
@@ -1381,7 +1382,7 @@ document.addEventListener('click', async (e) => {
       state.view = { type: 'form', editId: id, queue: [c], index: 0, draft: { ...c, imageBlob: null, preview: '', hasImage: !!c.imageId, thumbUrl: tu || '' } };
       render(); scrollTop(); break;
     }
-    case 'form-cancel': state.view = state.view.editId ? { type: 'detail', id: state.view.editId } : null; render(); break;
+    case 'form-cancel': document.activeElement?.blur(); state.view = state.view.editId ? { type: 'detail', id: state.view.editId } : null; render(); break;
     case 'form-save': saveForm(); break;
     case 'picture': await changePicture({ useIcon: el.dataset.k === 'icon' }); break;
     case 'category': {
@@ -1672,10 +1673,12 @@ function onStatusTap() {
   const screen = $app.querySelector(':scope > .screen');
   if (screen) scrollToTop(screen, { smooth: !window.matchMedia('(prefers-reduced-motion: reduce)').matches });
 }
-// 키보드가 뜨거나 다음 칸으로 넘어가면, 적는 칸이 저장 버튼이나 위쪽 줄 뒤에 숨지 않게 한다
-function onKeyboard(field) {
+// 위의 저장을 눌러도 적던 칸을 떠나지 않게 한다. 저장이 안 되면 바로 이어서 고칠 수 있다
+$app.addEventListener('mousedown', (e) => { if (e.target.closest('.quicksave')) e.preventDefault(); });
+// 등록과 고치기에서 적을 칸을 누르면, 키보드에 가리지 않게 이름표까지 위로 올린다
+function onType(field) {
   const screen = field?.closest('.screen');
-  if (screen && $app.querySelector(':scope > .savebar')) revealField(screen, field.closest('.textfield, .texteditor') || field);
+  if (screen && $app.querySelector(':scope > .savebar')) liftField(screen, field.closest('.field') || field);
 }
-lockPage({ onKeyboard, onStatusTap: navigator.standalone === true ? onStatusTap : null }); // navigator.standalone은 iPhone 홈 화면 앱에서만 true
+lockPage({ onType, onStatusTap: navigator.standalone === true ? onStatusTap : null }); // navigator.standalone은 iPhone 홈 화면 앱에서만 true
 boot();
