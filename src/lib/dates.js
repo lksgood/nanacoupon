@@ -36,7 +36,7 @@ export function urgency(days) {
 
 export function formatDday(days) {
   if (days === null || days === undefined) return '';
-  if (days < 0) return '지남';
+  if (days < 0) return '기간 지남';
   if (days === 0) return 'D-day';
   return `D-${days}`;
 }

@@ -9,7 +9,7 @@ import zxingWasmUrl from 'zxing-wasm/reader/zxing_reader.wasm?url';
 import { ERASE_PHRASE, matchesPhrase } from './lib/erase.js';
 import { db, getSetting, setSetting, clearLocalData, markAllUnsent, wasErased, rememberErase } from './lib/db.js';
 import {
-  boxColorFor, compareByExpiry, matchesQuery, isExpiring, parseThreshold, THRESHOLD_MIN, THRESHOLD_MAX, createCoupon, updateCoupon,
+  boxClassFor, compareByExpiry, matchesQuery, isExpiring, parseThreshold, THRESHOLD_MIN, THRESHOLD_MAX, createCoupon, updateCoupon,
   trashCoupon, restoreCoupon, purgeCoupon, purgeExpiredTrash, listCoupons,
 } from './lib/coupons.js';
 import { daysLeft, urgency, formatDday, formatDate, formatExpiry, formatDay, hourLabel, trashDueText, isValidDateStr, parseLooseDate } from './lib/dates.js';
@@ -386,7 +386,7 @@ function couponMeta(c) {
 }
 function ddayPill(c) {
   const { u, label } = couponMeta(c);
-  return u === 'none' ? '' : `<span class="dday is-${u === 'expired' ? 'expired' : u}">${esc(label)}</span>`;
+  return u === 'none' ? '' : `<span class="dday is-${u}">${esc(label)}</span>`;
 }
 // 목록에 보일 그림: 고른 아이콘이나 상품 사진
 function thumbImg(c, cls = '') {
@@ -397,12 +397,12 @@ function thumbImg(c, cls = '') {
 /* ---------- 화면: 홈 ---------- */
 // 즐겨찾기 사진 카드: 위는 큰 상품 사진, 아래 색 칸에 글자
 function favCardHtml(c) {
-  return `<button class="favcard box-${boxColorFor(c.id)}" data-action="open" data-id="${esc(c.id)}" aria-label="${esc([c.issuer, c.productName, formatExpiry(c.expiryDate), couponMeta(c).label].filter(Boolean).join(', '))}">
+  return `<button class="favcard ${boxClassFor(c)}" data-action="open" data-id="${esc(c.id)}" aria-label="${esc([c.issuer, c.productName, formatExpiry(c.expiryDate), couponMeta(c).label].filter(Boolean).join(', '))}">
     <span class="pic">${thumbImg(c)}${ddayPill(c)}</span>
     <span class="txt"><span class="brand">${esc(c.issuer)}</span><span class="name">${esc(c.productName)}</span><span class="date">${esc(formatExpiry(c.expiryDate))}</span></span></button>`;
 }
 function couponBoxHtml(c) {
-  return `<button class="couponbox box-${boxColorFor(c.id)}" data-action="open" data-id="${esc(c.id)}">
+  return `<button class="couponbox ${boxClassFor(c)}" data-action="open" data-id="${esc(c.id)}">
     <div class="thumbwrap"><div class="thumb">${thumbImg(c)}</div>${c.isFavorite ? `<span class="favmark" role="img" aria-label="즐겨찾기">${ico('star', 'ico--filled')}</span>` : ''}</div>
     <div class="txt"><div class="brand">${esc(c.issuer)}</div><div class="name">${esc(c.productName)}</div><div class="date">${esc(formatExpiry(c.expiryDate))}</div></div>
     ${ddayPill(c)}</button>`;
@@ -412,7 +412,7 @@ function ticketHtml(c) {
   const { d, u } = couponMeta(c);
   return `<button class="ticket ${u === 'urgent' ? 'is-urgent' : ''}" data-action="open" data-id="${esc(c.id)}">
     <span class="stub">${d === 0 ? '<b>오늘</b>끝나요' : `<b>${d}일</b>남았어요`}</span>
-    <span class="main"><span class="pic${showsIcon(c) ? ` is-icon box-${boxColorFor(c.id)}` : ''}">${thumbImg(c)}</span>
+    <span class="main"><span class="pic${showsIcon(c) ? ` is-icon ${boxClassFor(c)}` : ''}">${thumbImg(c)}</span>
       <span class="txt"><span class="brand">${esc(c.issuer)}</span><span class="name">${esc(c.productName)}</span><span class="date">${esc(formatExpiry(c.expiryDate))}</span></span></span></button>`;
 }
 function expiringHtml(items, next) {
@@ -681,12 +681,12 @@ async function detailHtml(id) {
   const barcodeBlock = (c.barcodeRegion || c.displayMode === 'full') && c.imageId
     ? `<img class="barcode-img" data-action="barcode-full" data-id="${esc(c.id)}" data-barcode="${esc(c.imageId)}" ${barcodeCache.get(barcodeKey(c)) ? `src="${barcodeCache.get(barcodeKey(c))}"` : ''} alt="쿠폰 바코드">`
     : c.barcodeValue ? '' : `<div class="t-footnote">바코드 이미지가 없어요. 번호만 있어요.</div>`;
-  const box = `barcode-box box-${boxColorFor(c.id)}`;
+  const box = `barcode-box ${boxClassFor(c)}`;
   // 바코드를 뺀 나머지 칸. 바코드는 이 쿠폰에 저장한 자리(barcodeAfter)에, 옮긴 적이 없으면 상품 이름 아래에 끼워 넣는다
   const blocks = {
     info: `<div class="dblock ${box}" data-block="info"><div class="lid">${c.imageId || showsIcon(c) ? `<div class="prod">${thumbImg(c)}</div>` : ''}
         <div class="t-footnote" style="color:var(--on-box)">${esc(c.issuer)}</div><div class="t-title1 name">${esc(c.productName)}</div>
-        <div style="display:flex;align-items:center;gap:8px;margin-top:8px">${badge}<span class="t-subheadline" style="color:var(--on-box)">${esc(formatExpiry(c.expiryDate))}</span></div>${categoryLine(c.category)}</div></div>`,
+        <div style="display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;margin-top:8px">${badge}<span class="t-subheadline nw" style="color:var(--on-box)">${esc(formatExpiry(c.expiryDate))}</span></div>${categoryLine(c.category)}</div></div>`,
     amount: c.amount && `<div class="dblock card" data-block="amount"><div class="t-caption1">금액·내용</div><div class="t-headline">${esc(c.amount)}</div></div>`,
     memo: c.memo && `<div class="dblock card" data-block="memo"><div class="t-caption1">메모</div><div class="t-callout" style="white-space:pre-wrap">${esc(c.memo)}</div></div>`,
     original: c.imageId && `<div class="dblock" data-block="original"><button class="btn btn-bordered btn-block" data-action="original" data-id="${esc(c.imageId)}">${ico('image', 'ico--sm')}원본 이미지 보기</button></div>`,
@@ -769,7 +769,7 @@ function sameHtml(v, same) {
   const why = by === 'code' ? `바코드 번호가 같아요. ${v.draft.imageBlob ? '번호가 잘못 읽혔으면 아래에서 고쳐 주세요.' : '번호를 다시 확인해 주세요.'}` : `사진이 똑같아요.${codeKey(c.barcodeValue) ? ' 다른 쿠폰이면 아래에 바코드 번호를 적어 주세요.' : ''}`;
   const when = inTrash(c) ? `${formatDay(c.trashedAt)} ${c.trashReason === 'used' ? '사용 완료' : '삭제'}` : formatExpiry(c.expiryDate);
   return `<div class="card stack samecard"><div><div class="t-headline">${inTrash(c) ? '휴지통에' : '이미'} 있는 쿠폰${v.editId ? '이에요' : '이니 건너뛸게요'}</div><div class="t-footnote">${why}${inTrash(c) ? ' 다시 쓰려면 아래 쿠폰을 눌러 되돌려 주세요.' : ''}</div></div>
-    <button class="couponbox box-${boxColorFor(c.id)}" data-action="same-open" data-id="${esc(c.id)}"><span class="thumbwrap"><span class="thumb">${thumbImg(c)}</span></span>
+    <button class="couponbox ${boxClassFor(c)}" data-action="same-open" data-id="${esc(c.id)}"><span class="thumbwrap"><span class="thumb">${thumbImg(c)}</span></span>
       <span class="txt"><span class="brand">${esc(c.issuer)}</span><span class="name">${esc(c.productName)}</span><span class="date">${esc(when)}</span></span>${ico('chevron-right', 'ico--sm')}</button></div>`;
 }
 // 저장 버튼은 위쪽 줄과 아래 칸에 하나씩 있고, 그때 보이는 쪽만 누를 수 있다
