@@ -15,7 +15,7 @@ import { daysLeft, urgency, formatDday, formatExpiry, formatShort, formatMonthDa
 import { CATEGORIES, categoryOf, categoryIcon, pictureFields, showsIcon, usedCategories } from './lib/categories.js';
 import { normalizeOrder, moveSection } from './lib/homeOrder.js';
 import { attachSectionDrag } from './lib/sectionDrag.js';
-import { DETAIL_BLOCKS, barcodeIndex, afterFor, normalizeAfter } from './lib/detailLayout.js';
+import { DETAIL_BLOCKS, barcodeIndex, afterFor } from './lib/detailLayout.js';
 import { attachBarcodeDrag } from './lib/barcodeDrag.js';
 import { recognizeText } from './lib/ocr.js';
 import { parseCoupon } from './lib/ocrParse.js';
@@ -40,7 +40,7 @@ const state = {
   filter: 'all',
   category: '', // 홈에서 골라 보는 카테고리. 비면 모두
   coupons: [],
-  settings: { threshold: 7, showFav: true, showExp: true, homeOrder: normalizeOrder(null), barcodeAfter: normalizeAfter(null) },
+  settings: { threshold: 7, showFav: true, showExp: true, homeOrder: normalizeOrder(null) },
   user: null,
   gate: 'loading', // loading | login | denied | app
   syncing: false,
@@ -163,7 +163,6 @@ async function loadSettings() {
   s.showFav = await getSetting('showFav', true);
   s.showExp = await getSetting('showExp', true);
   s.homeOrder = normalizeOrder(await getSetting('homeOrder', null), await getSetting('expFirst', false)); // expFirst는 v0.5까지 쓰던 설정
-  s.barcodeAfter = normalizeAfter(await getSetting('barcodeAfter', null));
   s.lockHash = await getSetting('lockHash', '');
   s.lockSalt = await getSetting('lockSalt', '');
   s.lockLen = await getSetting('lockLen', 0); // PIN 자릿수. 0이면 모름(자릿수를 저장하기 전에 정한 PIN)
@@ -496,7 +495,7 @@ async function detailHtml(id) {
     ? `<img class="barcode-img" data-action="barcode-full" data-id="${esc(c.id)}" data-barcode="${esc(c.imageId)}" ${barcodeCache.get(barcodeKey(c)) ? `src="${barcodeCache.get(barcodeKey(c))}"` : ''} alt="쿠폰 바코드">`
     : c.barcodeValue ? '' : `<div class="t-footnote">바코드 이미지가 없어요. 번호만 있어요.</div>`;
   const box = `barcode-box box-${boxColorFor(c.id)}`;
-  // 바코드를 뺀 나머지 칸. 바코드는 이 폰에 저장한 자리(barcodeAfter)에 끼워 넣는다
+  // 바코드를 뺀 나머지 칸. 바코드는 이 쿠폰에 저장한 자리(barcodeAfter)에, 옮긴 적이 없으면 상품 이름 아래에 끼워 넣는다
   const blocks = {
     info: `<div class="dblock ${box}" data-block="info"><div class="lid">${c.imageId || showsIcon(c) ? `<div class="prod">${thumbImg(c)}</div>` : ''}
         <div class="t-footnote" style="color:var(--on-box)">${esc(c.issuer)}</div><div class="t-title1 name">${esc(c.productName)}</div>
@@ -513,7 +512,7 @@ async function detailHtml(id) {
       <div class="foot"><span class="t-footnote">${trashed ? '휴지통에 있는 쿠폰이에요' : '계산할 때 이 화면을 보여 주세요'}</span>${trashed ? '' : `<button class="grip" aria-label="바코드 위치 옮기기. 위아래 화살표 키로도 옮겨요">${GRIP_ICON}</button>`}</div></div></div>`;
   const keys = DETAIL_BLOCKS.filter((k) => blocks[k]);
   const parts = keys.map((k) => blocks[k]);
-  parts.splice(barcodeIndex(keys, state.settings.barcodeAfter), 0, barcode);
+  parts.splice(barcodeIndex(keys, c.barcodeAfter), 0, barcode);
   return `<div class="navbar"><button class="btn btn-icon" data-action="back" aria-label="뒤로">${ico('back')}</button><span class="nb-title">쿠폰 상세</span>
       <button class="btn btn-icon ${c.isFavorite ? 'is-on' : ''}" data-action="fav" data-id="${esc(c.id)}" aria-pressed="${!!c.isFavorite}" aria-label="즐겨찾기" ${trashed ? 'disabled' : ''}>${ico('star')}</button></div>
     <div class="pad"><div class="dblocks" id="dblocks">${parts.join('')}</div></div>`;
@@ -1000,15 +999,24 @@ document.addEventListener('keydown', async (e) => {
 });
 
 /* ---------- 상세의 바코드 위치 ---------- */
-// 모든 쿠폰 상세에 같은 위치를 쓴다. 매장 스캐너 높이에 맞추는 용도라 이 폰에만 저장한다.
+// 쿠폰마다 따로 저장한다. 쿠폰 정보에 들어가서 동기화와 복원도 같이 된다.
 async function moveBarcode(index) {
   const root = document.getElementById('dblocks');
-  if (!root) { render(); return; }
+  const c = state.view?.type === 'detail' && state.coupons.find((x) => x.id === state.view.id);
+  if (!root || !c) { render(); return; }
   const others = [...root.children].map((el) => el.dataset.block).filter((k) => k !== 'barcode');
-  state.settings.barcodeAfter = afterFor(others, index);
+  c.barcodeAfter = afterFor(others, index); // 저장을 기다리는 동안 옛 자리가 비치지 않게 화면부터 바꾼다
   await render();
   document.querySelector('#dblocks > [data-block="barcode"]')?.scrollIntoView({ block: 'nearest' });
-  await setSetting('barcodeAfter', state.settings.barcodeAfter);
+  try {
+    await updateCoupon(c.id, { barcodeAfter: c.barcodeAfter });
+  } catch (e) {
+    console.warn('barcode move failed', e);
+    toast('바코드 위치를 저장하지 못했어요');
+    await reload(); render(); return;
+  }
+  await reload();
+  scheduleSync();
 }
 attachBarcodeDrag({
   onStart: () => { sorting = true; },

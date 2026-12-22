@@ -1,4 +1,4 @@
-// 쿠폰 상세에서 바코드를 놓는 자리. 쿠폰마다 금액·메모가 있기도 없기도 해서, 번호가 아니라 "어느 칸 바로 아래인지"로 이 폰에 저장한다.
+// 쿠폰 상세에서 바코드를 놓는 자리. 쿠폰마다 금액·메모가 있기도 없기도 해서, 번호가 아니라 "어느 칸 바로 아래인지"로 쿠폰에 저장한다.
 export const DETAIL_BLOCKS = ['info', 'amount', 'memo', 'original', 'main', 'manage'];
 export const DEFAULT_AFTER = 'info'; // 상품 이름 바로 아래
 export const TOP = 'top'; // 맨 위(상품 이름 위)
