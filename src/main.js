@@ -17,6 +17,7 @@ import { CATEGORIES, categoryOf, categoryIcon, categoryLine, pictureFields, show
 import { normalizeOrder, moveSection } from './lib/homeOrder.js';
 import { listCount } from './lib/listCount.js';
 import { attachSectionDrag } from './lib/sectionDrag.js';
+import { codeKey, findSameCoupon, findSamePhoto } from './lib/duplicate.js';
 import { DETAIL_BLOCKS, barcodeIndex, afterFor } from './lib/detailLayout.js';
 import { attachBarcodeDrag } from './lib/barcodeDrag.js';
 import { recognizeText } from './lib/ocr.js';
@@ -753,16 +754,46 @@ async function changePicture(patch) {
   Object.assign(d, pictureFields({ ...d, ...patch }));
   render();
 }
+// 저장을 막을 같은 쿠폰(src/lib/duplicate.js)
+function sameCouponOf(v, draft = v.draft, coupons = state.coupons) {
+  return findSameCoupon(draft, coupons, v.editId ? coupons.find((x) => x.id === v.editId) : null);
+}
+const inTrash = (c) => c.status === 'trashed';
+const sameText = ({ coupon: c }) => `${inTrash(c) ? '휴지통에' : '이미'} 있는 쿠폰이에요: ${c.productName}`;
+// 왜 저장할 수 없는지와 어느 쿠폰과 같은지. 쿠폰을 누르면 그 쿠폰으로 가고, 뒤로 누르면 적던 화면으로 돌아온다
+function sameHtml(v, same) {
+  if (!same) return '';
+  const { coupon: c, by } = same;
+  const why = by === 'code' ? `바코드 번호가 같아요. ${v.draft.imageBlob ? '번호가 잘못 읽혔으면 아래에서 고쳐 주세요.' : '번호를 다시 확인해 주세요.'}` : `사진이 똑같아요.${codeKey(c.barcodeValue) ? ' 다른 쿠폰이면 아래에 바코드 번호를 적어 주세요.' : ''}`;
+  const when = inTrash(c) ? `${formatDay(c.trashedAt)} ${c.trashReason === 'used' ? '사용 완료' : '삭제'}` : formatExpiry(c.expiryDate);
+  return `<div class="card stack samecard"><div><div class="t-headline">${inTrash(c) ? '휴지통에 있는 쿠폰이에요' : '이미 있는 쿠폰이에요'}</div><div class="t-footnote">${why}${inTrash(c) ? ' 다시 쓰려면 아래 쿠폰을 눌러 되돌려 주세요.' : ''}</div></div>
+    <button class="couponbox box-${boxColorFor(c.id)}" data-action="same-open" data-id="${esc(c.id)}"><span class="thumbwrap"><span class="thumb">${thumbImg(c)}</span></span>
+      <span class="txt"><span class="brand">${esc(c.issuer)}</span><span class="name">${esc(c.productName)}</span><span class="date">${esc(when)}</span></span>${ico('chevron-right', 'ico--sm')}</button>
+    ${v.queue.length > 1 && !v.editId ? '<button class="btn btn-bordered btn-block" data-action="form-skip">이 사진 건너뛰기</button>' : ''}</div>`;
+}
+const sayForm = (text) => $app.querySelectorAll('.form-err').forEach((el) => { el.textContent = text; });
+// 적는 동안에는 화면을 다시 그리지 않고 안내만 바꾼다. 안내가 생기거나 없어져도 적던 칸은 제자리에 둔다
+function showSame(v, same) {
+  const slot = document.getElementById('same-slot');
+  if (!slot) return;
+  const html = sameHtml(v, same);
+  const field = slot.closest('.screen').contains(document.activeElement) ? document.activeElement : null;
+  const before = field?.getBoundingClientRect().top;
+  sayForm(same ? sameText(same) : '');
+  if (slot.dataset.shown !== html) { slot.innerHTML = html; slot.dataset.shown = html; hydrateImages(slot); }
+  if (field) slot.closest('.screen').scrollTop += field.getBoundingClientRect().top - before;
+}
 function formHtml(v) {
   const d = v.draft;
+  const same = sameCouponOf(v);
   const idx = v.queue.length > 1 ? `<span class="t-footnote">${v.index + 1} / ${v.queue.length}</span>` : '';
   const field = (id, label, value, extra = '', help = '') => `<div class="field"><span class="lbl">${label}</span><label class="textfield"><input id="f-${id}" value="${esc(value)}" ${extra}></label>${help ? `<span class="help">${help}</span>` : ''}</div>`;
-  return { top: `<div class="navbar"><button class="btn btn-plain" data-action="form-cancel">취소</button><span class="nb-title">${v.editId ? '정보 고치기' : '쿠폰 확인'}</span><button class="btn btn-plain quicksave" data-action="form-save">저장</button></div><div class="form-err t-footnote" role="alert"></div>`, // 위의 저장과 오류 글은 글자를 적는 동안에만 보인다
-    bottom: '<div class="form-err t-footnote" role="alert"></div><button class="btn btn-filled btn-lg btn-block" data-action="form-save">저장</button>',
+  return { top: `<div class="navbar"><button class="btn btn-plain" data-action="form-cancel">취소</button><span class="nb-title">${v.editId ? '정보 고치기' : '쿠폰 확인'}</span><button class="btn btn-plain quicksave" data-action="form-save">저장</button></div><div class="form-err t-footnote" role="alert">${same ? esc(sameText(same)) : ''}</div>`, // 위의 저장과 오류 글은 글자를 적는 동안에만 보인다
+    bottom: `<div class="form-err t-footnote" role="alert">${same ? esc(sameText(same)) : ''}</div><button class="btn btn-filled btn-lg btn-block" data-action="form-save">저장</button>`,
     body: `<div class="pad mt stack">
       ${idx}
       ${ocrNote(d)}
-      ${d.dup ? `<div class="card" style="background:var(--box-lemon)"><div class="t-headline">이미 등록한 쿠폰일 수 있어요</div><div class="t-footnote" style="color:var(--ink)">같은 이미지가 있어요. 그래도 저장할 수 있어요.</div></div>` : ''}
+      <div id="same-slot">${sameHtml(v, same)}</div>
       ${d.imageBlob || d.hasImage ? pictureCard(d) : ''}
       ${d.preview ? `<div class="preview-barcode"><img class="barcode-img" src="${d.preview}" alt="인식한 바코드"></div>` : ''}
       ${d.imageBlob && !d.barcodeValue ? `<div class="card" style="background:var(--box-pink)"><div class="t-headline">바코드를 못 찾았어요</div><div class="t-footnote" style="color:var(--ink)">번호를 직접 적어 두면 쿠폰은 저장돼요.</div></div>` : ''}
@@ -1038,10 +1069,10 @@ async function buildDraft(file) {
   const thumbRegionFull = { x: thumbRegion.x * sc, y: thumbRegion.y * sc, w: thumbRegion.w * sc, h: thumbRegion.h * sc };
   const thumb = await cropSquare(bmp, thumbRegionFull);
   const sha = await sha256Hex(file);
-  const dup = !!(await db.images.where('sha256').equals(sha).first());
+  const samePhotoIds = await findSamePhoto(sha, file.size);
   const crop = region ? await cropBarcode(file, region).catch(() => null) : null;
   const draft = {
-    imageBlob: file, thumb, thumbRegion: thumbRegionFull, noProduct: !hasProduct, thumbUrl: URL.createObjectURL(thumb), sha256: sha, width: bmp.width, height: bmp.height, dup,
+    imageBlob: file, thumb, thumbRegion: thumbRegionFull, noProduct: !hasProduct, thumbUrl: URL.createObjectURL(thumb), sha256: sha, width: bmp.width, height: bmp.height, samePhotoIds,
     productName: '', issuer: '', expiryDate: parseLooseDate(file.name), amount: '', memo: '',
     barcodeValue: found?.value || '', barcodeType: found?.type || '', barcodeRegion: region,
     preview: crop ? URL.createObjectURL(crop) : '',
@@ -1065,12 +1096,21 @@ async function saveForm() {
 async function saveDraft() {
   const v = state.view;
   const f = readForm();
-  const say = (text) => $app.querySelectorAll('.form-err').forEach((el) => { el.textContent = text; });
+  const say = sayForm;
   say('');
   if (f.expiryDate && !isValidDateStr(f.expiryDate)) { say('날짜를 다시 확인해 주세요'); return; }
   if (!f.productName.trim() && !f.barcodeValue && !v.draft.imageBlob) { say('이름이나 바코드 번호를 적어 주세요'); return; }
-  document.activeElement?.blur(); // 적던 칸이 사라지기 전에 키보드를 내린다
   try {
+    if (!v.editId && v.draft.sha256) v.draft.samePhotoIds = await findSamePhoto(v.draft.sha256, v.draft.imageBlob.size);
+    const same = sameCouponOf(v, { ...v.draft, ...f }, await listCoupons());
+    if (state.view !== v) return;
+    if (same) {
+      showSame(v, same);
+      // 적는 중이면 위쪽 줄 아래에 이유가 나온다. 아니면 맨 위 안내를 보여 준다
+      if (!document.documentElement.classList.contains('typing')) scrollTop();
+      return;
+    }
+    document.activeElement?.blur(); // 적던 칸이 사라지기 전에 키보드를 내린다
     if (v.editId) {
       const cur = state.coupons.find((x) => x.id === v.editId);
       const patch = {
@@ -1088,29 +1128,31 @@ async function saveDraft() {
         if (old) urlCache.delete(`t:${cur.imageId}`); // 화면에 남은 그림이 깨지지 않게 주소는 바로 지우지 않는다
       }
       await updateCoupon(v.editId, patch);
-      state.view = { type: 'detail', id: v.editId };
+      state.view = { type: 'detail', id: v.editId, back: v.back };
       toast('고쳤어요');
     } else {
       const d = v.draft;
       const image = d.imageBlob ? { blob: d.imageBlob, thumb: d.thumb, mimeType: d.imageBlob.type, sizeBytes: d.imageBlob.size, width: d.width, height: d.height, sha256: d.sha256 } : null;
       await createCoupon({ fields: { ...f, category: d.category, useIcon: d.useIcon, barcodeType: d.barcodeType, barcodeRegion: d.barcodeRegion, thumbRegion: d.thumbRegion || null }, image });
-      if (v.index + 1 < v.queue.length) {
-        const next = v.index + 1;
-        state.view = { ...v, index: next, draft: v.queue[next] };
-        toast('저장했어요');
-        await afterChange();
-        scrollTop();
-        return;
-      }
-      state.view = null;
-      state.tab = 'home';
+      const more = await nextInQueue(v);
       toast('저장했어요');
+      if (more) { await afterChange(); scrollTop(); return; }
     }
     await afterChange();
   } catch (e) {
     console.error(e);
     say(e?.name === 'QuotaExceededError' ? '저장 공간이 부족해요' : '저장하지 못했어요. 다시 해 주세요');
   }
+}
+
+// 여러 장을 고른 중이면 다음 장으로, 마지막이면 홈으로. 다음 장이 있으면 true
+async function nextInQueue(v) {
+  const draft = v.queue[v.index + 1];
+  if (!draft) { state.view = null; state.tab = 'home'; return false; }
+  // 방금 저장한 사진과 똑같은 사진일 수 있어서 다시 본다
+  if (draft.sha256) draft.samePhotoIds = await findSamePhoto(draft.sha256, draft.imageBlob.size);
+  state.view = { ...v, index: v.index + 1, draft };
+  return true;
 }
 
 /* ---------- 상품 이미지 고르기 ---------- */
@@ -1337,7 +1379,20 @@ document.addEventListener('input', (e) => {
     const pic = document.querySelector('.prodpick.is-icon');
     if (pic) pic.innerHTML = categoryIcon(v.draft.category);
   }
+  // 번호를 적으면 같은 쿠폰이 있는지 바로 알려 준다
+  if (e.target.id === 'f-barcodeValue' && state.view?.type === 'form') {
+    const v = state.view;
+    showSame(v, sameCouponOf(v, { ...v.draft, ...readForm() }));
+  }
 });
+// 상세를 떠난다. 등록하다가 같은 쿠폰을 보러 온 것이면 적던 화면으로 돌아간다.
+// 되돌린 쿠폰이 등록하려던 것이면(한 장) 더 등록할 것이 없어서 홈으로 간다
+function leaveDetail(restored = false) {
+  const back = state.view?.back;
+  const done = restored && back && !back.editId && back.queue.length === 1;
+  if (done) state.tab = 'home';
+  state.view = done ? null : back || null;
+}
 document.addEventListener('click', async (e) => {
   const el = e.target.closest('[data-action]');
   if (!el) return;
@@ -1350,7 +1405,9 @@ document.addEventListener('click', async (e) => {
     case 'pick': document.getElementById('file').click(); break;
     case 'manual': closeOverlay(); state.view = { type: 'form', queue: [manualDraft()], index: 0, draft: manualDraft() }; render(); scrollTop(); break;
     case 'open': state.view = { type: 'detail', id }; render(); scrollTop(); break;
-    case 'back': state.view = null; render(); break;
+    case 'back': leaveDetail(); render(); break;
+    case 'same-open': Object.assign(state.view.draft, readForm()); state.view = { type: 'detail', id, back: state.view }; render(); scrollTop(); break;
+    case 'form-skip': if (!saving) { saving = true; try { await nextInQueue(state.view); } finally { saving = false; } render(); scrollTop(); } break;
     case 'notes': state.view = { type: 'notes' }; render(); scrollTop(); loadNoteEdits(); break;
     case 'note-add': openNoteEditor(); break;
     case 'note-edit': openNoteEditor(el.dataset.v); break;
@@ -1373,28 +1430,28 @@ document.addEventListener('click', async (e) => {
     case 'fav': { const c = state.coupons.find((x) => x.id === id); await updateCoupon(id, { isFavorite: !c.isFavorite }); await afterChange(); break; }
     case 'used':
       if (await confirmDialog({ title: '사용 완료할까요?', message: '휴지통으로 옮겨지고 30일 뒤에 지워져요. 그 전에는 되돌릴 수 있어요.', ok: '사용 완료' })) {
-        await trashCoupon(id, 'used'); state.view = null; toast('사용 완료로 옮겼어요'); await afterChange();
+        await trashCoupon(id, 'used'); leaveDetail(); toast('사용 완료로 옮겼어요'); await afterChange();
       }
       break;
     case 'delete':
       if (await confirmDialog({ title: '휴지통으로 옮길까요?', message: '30일 뒤에 지워져요. 그 전에는 되돌릴 수 있어요.', ok: '옮기기', destructive: true })) {
-        await trashCoupon(id, 'deleted'); state.view = null; toast('휴지통으로 옮겼어요'); await afterChange();
+        await trashCoupon(id, 'deleted'); leaveDetail(); toast('휴지통으로 옮겼어요'); await afterChange();
       }
       break;
     case 'restore': case 'restore-detail':
-      await restoreCoupon(id); if (a === 'restore-detail') state.view = null; toast('되돌렸어요'); await afterChange(); break;
+      await restoreCoupon(id); if (a === 'restore-detail') leaveDetail(true); toast('되돌렸어요'); await afterChange(); break;
     case 'purge': case 'purge-detail':
       if (await confirmDialog({ title: '바로 지울까요?', message: '지우면 되돌릴 수 없어요.', ok: '지우기', destructive: true })) {
-        await purgeCoupon(id); if (a === 'purge-detail') state.view = null; toast('지웠어요'); await afterChange();
+        await purgeCoupon(id); if (a === 'purge-detail') leaveDetail(); toast('지웠어요'); await afterChange();
       }
       break;
     case 'edit': {
       const c = state.coupons.find((x) => x.id === id);
       const tu = await thumbUrl(c.imageId);
-      state.view = { type: 'form', editId: id, queue: [c], index: 0, draft: { ...c, imageBlob: null, preview: '', hasImage: !!c.imageId, thumbUrl: tu || '' } };
+      state.view = { type: 'form', editId: id, back: state.view?.back, queue: [c], index: 0, draft: { ...c, imageBlob: null, preview: '', hasImage: !!c.imageId, thumbUrl: tu || '' } };
       render(); scrollTop(); break;
     }
-    case 'form-cancel': document.activeElement?.blur(); state.view = state.view.editId ? { type: 'detail', id: state.view.editId } : null; render(); break;
+    case 'form-cancel': document.activeElement?.blur(); state.view = state.view.editId ? { type: 'detail', id: state.view.editId, back: state.view.back } : null; render(); break;
     case 'form-save': saveForm(); break;
     case 'picture': await changePicture({ useIcon: el.dataset.k === 'icon' }); break;
     case 'category': {
