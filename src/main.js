@@ -11,7 +11,7 @@ import {
   boxColorFor, compareByExpiry, matchesQuery, isExpiring, parseThreshold, THRESHOLD_MIN, THRESHOLD_MAX, createCoupon, updateCoupon,
   trashCoupon, restoreCoupon, purgeCoupon, purgeExpiredTrash, listCoupons,
 } from './lib/coupons.js';
-import { daysLeft, urgency, formatDday, formatExpiry, formatShort, formatMonthDay, trashDaysLeft, isValidDateStr, parseLooseDate } from './lib/dates.js';
+import { daysLeft, urgency, formatDday, formatExpiry, formatShort, formatMonthDay, hourLabel, trashDaysLeft, isValidDateStr, parseLooseDate } from './lib/dates.js';
 import { CATEGORIES, categoryOf, categoryIcon, pictureFields, showsIcon, usedCategories } from './lib/categories.js';
 import { normalizeOrder, moveSection } from './lib/homeOrder.js';
 import { attachSectionDrag } from './lib/sectionDrag.js';
@@ -291,6 +291,10 @@ function pickDialog({ title, options, value }) {
     $overlay.innerHTML = `<div class="overlay-scrim"><div class="sheet" role="dialog" aria-modal="true" aria-label="${esc(title)}"><div class="grabber"></div><div class="sh-title">${esc(title)}</div>
       <ul class="list is-inset picklist" role="radiogroup">${options.map(([v, label], i) => `<li><button class="row" role="radio" aria-checked="${v === value}" data-i="${i}"><span>${esc(label)}</span>${v === value ? `<span class="trail">${ico('check')}</span>` : ''}</button></li>`).join('')}</ul>
       <button class="btn btn-bordered btn-block mt" data-i="-1">취소</button></div></div>`;
+    // 긴 목록은 지금 고른 것이 가운데 보이게 연다
+    const list = $overlay.querySelector('.picklist');
+    const on = list.querySelector('[aria-checked="true"]');
+    if (on) list.scrollTop = on.offsetTop - list.offsetTop - (list.clientHeight - on.offsetHeight) / 2;
     $overlay.onclick = (e) => {
       const b = e.target.closest('[data-i]');
       if (!b && e.target.closest('.sheet')) return;
@@ -449,7 +453,7 @@ function notifSection(s, standalone) {
   if (!fb.pushKeyReady) body = `<li class="row"><span>만료 알림<span class="sub">서버 준비가 끝나면 켤 수 있어요</span></span></li>`;
   else if (!standalone) body = `<li class="row"><span>만료 알림<span class="sub">홈 화면에 추가한 앱에서만 켤 수 있어요</span></span></li>`;
   else body = `${toggleRow('notifOn', '이 폰에서 알림 받기', s.notifOn)}
-    <li class="row"><span>알림 시각</span><span class="trail"><div class="stepper"><button data-action="notif-hour" data-d="-1" aria-label="한 시간 일찍">${ico('minus', 'ico--sm')}</button><span class="val">${s.notifHour < 12 ? '오전' : '오후'} ${s.notifHour % 12 === 0 ? 12 : s.notifHour % 12}시</span><button data-action="notif-hour" data-d="1" aria-label="한 시간 늦게">${ico('plus', 'ico--sm')}</button></div></span></li>`;
+    <li class="row clickable" data-action="notif-hour"><span>알림 시각</span><span class="trail">${hourLabel(s.notifHour)} ${ico('chevron-right', 'ico--sm')}</span></li>`;
   return `<div class="section-header">만료 알림</div><ul class="list is-inset">${body}</ul>
     <div class="section-footer">만료 ${s.threshold}일 전과 만료 당일, 정한 시각에 알려요. 알림을 켠 폰마다 따로 정해요. 알림 기준 일수는 위의 임박 기준을 따라가요.</div>`;
 }
@@ -1256,7 +1260,12 @@ document.addEventListener('click', async (e) => {
       state.settings.lockDelay = v;
       await setSetting('lockDelay', state.settings.lockDelay); render(); break;
     }
-    case 'notif-hour': { state.settings.notifHour = (state.settings.notifHour + Number(el.dataset.d) + 24) % 24; await setSetting('notifHour', state.settings.notifHour); await syncPushSettings(); render(); break; }
+    case 'notif-hour': {
+      const v = await pickDialog({ title: '알림 시각', options: Array.from({ length: 24 }, (_, h) => [h, hourLabel(h)]), value: state.settings.notifHour });
+      if (v === undefined || v === state.settings.notifHour) break;
+      state.settings.notifHour = v;
+      await setSetting('notifHour', v); await syncPushSettings(); render(); break;
+    }
     case 'thr': await setThreshold(Math.min(THRESHOLD_MAX, Math.max(THRESHOLD_MIN, state.settings.threshold + Number(el.dataset.d)))); break;
     case 'thr-input': {
       const range = `${THRESHOLD_MIN}~${THRESHOLD_MAX}`;

@@ -84,3 +84,10 @@ export function seoulHour(hour, now = new Date()) {
   d.setHours(hour, 0, 0, 0);
   return new Date(d.getTime() + 9 * 3600000).getUTCHours();
 }
+
+// 0~23시를 '오전 9시'처럼. 헷갈리기 쉬운 0시와 12시는 밤과 낮을 붙인다
+export function hourLabel(hour) {
+  if (hour === 0) return '밤 12시';
+  if (hour === 12) return '낮 12시';
+  return `${hour < 12 ? '오전' : '오후'} ${hour % 12}시`;
+}
