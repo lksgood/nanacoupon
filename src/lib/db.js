@@ -20,7 +20,7 @@ export async function clearLocalData() {
   await db.transaction('rw', db.coupons, db.images, db.settings, async () => {
     await db.coupons.clear();
     await db.images.clear();
-    const keep = new Set(['threshold', 'showFav', 'showExp', 'expFirst', 'lockHash', 'lockSalt', 'lockLen', 'lockDelay']);
+    const keep = new Set(['threshold', 'showFav', 'showExp', 'expFirst', 'homeOrder', 'lockHash', 'lockSalt', 'lockLen', 'lockDelay']);
     const keys = await db.settings.toCollection().primaryKeys();
     await db.settings.bulkDelete(keys.filter((k) => !keep.has(k)));
   });

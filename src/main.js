@@ -12,6 +12,8 @@ import {
   trashCoupon, restoreCoupon, purgeCoupon, purgeExpiredTrash, listCoupons,
 } from './lib/coupons.js';
 import { daysLeft, urgency, formatDday, formatExpiry, formatShort, formatMonthDay, trashDaysLeft, isValidDateStr, parseLooseDate } from './lib/dates.js';
+import { normalizeOrder, moveSection } from './lib/homeOrder.js';
+import { attachSectionDrag } from './lib/sectionDrag.js';
 import { recognizeText } from './lib/ocr.js';
 import { parseCoupon } from './lib/ocrParse.js';
 import { decideOwner } from './lib/account.js';
@@ -33,7 +35,7 @@ const state = {
   query: '',
   filter: 'all',
   coupons: [],
-  settings: { threshold: 7, showFav: true, showExp: true, expFirst: false },
+  settings: { threshold: 7, showFav: true, showExp: true, homeOrder: normalizeOrder(null) },
   user: null,
   gate: 'loading', // loading | login | denied | app
   syncing: false,
@@ -155,7 +157,7 @@ async function loadSettings() {
   s.threshold = await getSetting('threshold', 7);
   s.showFav = await getSetting('showFav', true);
   s.showExp = await getSetting('showExp', true);
-  s.expFirst = await getSetting('expFirst', false);
+  s.homeOrder = normalizeOrder(await getSetting('homeOrder', null), await getSetting('expFirst', false)); // expFirst는 v0.5까지 쓰던 설정
   s.lockHash = await getSetting('lockHash', '');
   s.lockSalt = await getSetting('lockSalt', '');
   s.lockLen = await getSetting('lockLen', 0); // PIN 자릿수. 0이면 모름(자릿수를 저장하기 전에 정한 PIN)
@@ -307,15 +309,24 @@ function couponBoxHtml(c) {
     <div class="txt"><div class="brand">${esc(c.issuer)}</div><div class="name">${esc(c.productName)}</div><div class="date">${c.expiryDate ? esc(formatExpiry(c.expiryDate)) : '기한 없음'}</div></div>
     ${ddayPill(c)}</button>`;
 }
-function expiringHtml(items) {
-  const rows = items.map((c) => {
-    const { u, label } = couponMeta(c);
-    return `<li><button class="ex-row" data-action="open" data-id="${esc(c.id)}">
-      <div class="ex-thumb box-${boxColorFor(c.id)}">${thumbImg(c)}</div>
-      <div style="flex:1;min-width:0"><div class="ex-name">${esc(c.productName)}</div><div class="ex-meta">${esc(c.issuer)}${c.issuer ? ', ' : ''}${esc(formatShort(c.expiryDate))}</div></div>
-      <div class="dday-block is-${u}">${esc(label)}</div></button></li>`;
-  }).join('');
-  return `<section class="expiring" aria-label="만료 임박"><div class="ex-head"><h3>만료 임박<small>${state.settings.threshold}일 안에 끝나요</small></h3><span class="badge">${items.length}</span></div><ul>${rows}</ul></section>`;
+// 만료 임박 티켓: 왼쪽에 남은 날을 크게. 3일 이하는 빨강, 그 뒤는 노랑
+function ticketHtml(c) {
+  const { d, u } = couponMeta(c);
+  return `<button class="ticket ${u === 'urgent' ? 'is-urgent' : ''}" data-action="open" data-id="${esc(c.id)}">
+    <span class="stub">${d === 0 ? '<b>오늘</b>끝나요' : `<b>${d}일</b>남았어요`}</span>
+    <span class="main"><span class="pic">${thumbImg(c)}</span>
+      <span class="txt"><span class="brand">${esc(c.issuer)}</span><span class="name">${esc(c.productName)}</span><span class="date">${esc(formatShort(c.expiryDate))}</span></span></span></button>`;
+}
+function expiringHtml(items, next) {
+  if (items.length) return `<div class="pad stack">${items.map(ticketHtml).join('')}</div>`;
+  return `<div class="noexp">${state.settings.threshold}일 안에 끝나는 쿠폰이 없어요.${next ? `<br>가장 빠른 쿠폰은 <b>${esc(next.productName)}, ${esc(couponMeta(next).label)}</b>예요.` : ''}</div>`;
+}
+const SECTION_TITLES = { fav: '즐겨찾기', exp: '만료 임박', all: '전체 쿠폰' };
+const ALL_PREVIEW = 5; // 전체 쿠폰 아래에 다른 영역이 있을 때 먼저 보여 주는 개수
+function homeSectionHtml(key, { aside = '', body, movable }) {
+  const title = SECTION_TITLES[key];
+  return `<section class="hsec" data-sec="${key}" aria-label="${title}"><div class="hsec-head">${key === 'exp' ? ico('clock') : ''}<h2>${title}</h2><span class="aside">${aside}</span>${movable
+    ? `<button class="grip" aria-label="${title} 영역 옮기기. 위아래 화살표 키로도 옮겨요"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="8.5" cy="5.5" r="2"/><circle cx="15.5" cy="5.5" r="2"/><circle cx="8.5" cy="12" r="2"/><circle cx="15.5" cy="12" r="2"/><circle cx="8.5" cy="18.5" r="2"/><circle cx="15.5" cy="18.5" r="2"/></svg></button>` : ''}</div><div class="hsec-body">${body}</div></section>`;
 }
 function installBanner() {
   const standalone = window.matchMedia('(display-mode: standalone)').matches || navigator.standalone;
@@ -334,17 +345,22 @@ function homeBodyHtml() {
   let list = active.filter((c) => matchesQuery(c, q));
   if (state.filter === 'soon') list = list.filter((c) => isExpiring(c, s.threshold));
 
-  const favSec = s.showFav && favs.length && !searching
-    ? `<div class="section-header">즐겨찾기<span class="aside">만료 임박순</span></div><div class="scrollrow inset">${favs.map(giftboxHtml).join('')}</div>` : '';
-  const expSec = s.showExp && expiring.length && !searching ? `<div class="pad mt">${expiringHtml(expiring)}</div>` : '';
-  const top = s.expFirst ? expSec + favSec : favSec + expSec;
+  const shown = {
+    fav: s.showFav && favs.length > 0 && !searching,
+    exp: s.showExp && active.length > 0 && !searching,
+    all: true,
+  };
+  const keys = s.homeOrder.filter((k) => shown[k]);
+  const cut = keys.at(-1) !== 'all' && !state.showAll && list.length > ALL_PREVIEW;
+  const parts = {
+    fav: () => ({ aside: '만료 임박순', body: `<div class="scrollrow inset">${favs.map(giftboxHtml).join('')}</div>` }),
+    exp: () => ({ aside: expiring.length ? `${expiring.length}개` : '', body: expiringHtml(expiring, active.find((c) => daysLeft(c.expiryDate) >= 0 && c.expiryDate)) }),
+    all: () => ({ aside: `${list.length}개`, body: `<div class="pad"><div class="segmented" role="tablist"><button class="seg" role="tab" data-action="filter" data-f="all" aria-selected="${state.filter === 'all'}">전체</button><button class="seg" role="tab" data-action="filter" data-f="soon" aria-selected="${state.filter === 'soon'}">임박</button></div></div>
+    <div class="pad mt stack">${list.length ? (cut ? list.slice(0, ALL_PREVIEW) : list).map(couponBoxHtml).join('') : emptyHtml(searching, active.length)}${cut ? `<button class="btn btn-bordered btn-block" data-action="show-all">${list.length}개 모두 보기</button>` : ''}</div>` }),
+  };
   const syncNote = state.user && (state.syncError || state.pending)
     ? `<div class="t-caption1 pad" style="margin-top:6px">${state.syncError ? ico('alert', 'ico--sm') + ' 동기화 필요' : `올리지 않은 변경 ${state.pending}건`}</div>` : '';
-  return `${syncNote}
-    ${top}
-    <div class="section-header">전체 쿠폰<span class="aside">${list.length}개</span></div>
-    <div class="pad"><div class="segmented" role="tablist"><button class="seg" role="tab" data-action="filter" data-f="all" aria-selected="${state.filter === 'all'}">전체</button><button class="seg" role="tab" data-action="filter" data-f="soon" aria-selected="${state.filter === 'soon'}">임박</button></div></div>
-    <div class="pad mt stack">${list.length ? list.map(couponBoxHtml).join('') : emptyHtml(searching, active.length)}</div>`;
+  return `${syncNote}<div id="hsecs">${keys.map((k) => homeSectionHtml(k, { ...parts[k](), movable: keys.length > 1 })).join('')}</div>`;
 }
 function homeHtml() {
   const q = state.query;
@@ -426,8 +442,8 @@ function settingsHtml() {
   return `<div class="navbar is-large"><span class="nb-title">설정</span></div>
     <div class="section-header">계정</div><ul class="list is-inset">${account}</ul>
     <div class="section-header">만료 임박</div><ul class="list is-inset"><li class="row"><span>임박 기준</span><span class="trail"><div class="stepper"><button data-action="thr" data-d="-1" aria-label="빼기">${ico('minus', 'ico--sm')}</button><button class="val" data-action="thr-input" aria-label="임박 기준 ${s.threshold}일, 눌러서 직접 입력">${s.threshold}일</button><button data-action="thr" data-d="1" aria-label="더하기">${ico('plus', 'ico--sm')}</button></div></span></li></ul>
-    <div class="section-header">홈 화면</div><ul class="list is-inset">${toggleRow('showFav', '즐겨찾기 보이기', s.showFav)}${toggleRow('showExp', '만료 임박 보이기', s.showExp)}${toggleRow('expFirst', '만료 임박을 위에 두기', s.expFirst)}</ul>
-    <div class="section-footer">숨겨도 쿠폰은 전체 목록에 그대로 있어요. 이 설정은 이 폰에만 적용돼요.</div>
+    <div class="section-header">홈 화면</div><ul class="list is-inset">${toggleRow('showFav', '즐겨찾기 보이기', s.showFav)}${toggleRow('showExp', '만료 임박 보이기', s.showExp)}</ul>
+    <div class="section-footer">숨겨도 쿠폰은 전체 목록에 그대로 있어요. 순서는 홈에서 제목 오른쪽 손잡이를 끌어 바꿔요. 이 설정은 이 폰에만 적용돼요.</div>
     <div class="section-header">쿠폰 등록</div><ul class="list is-inset">${toggleRow('ocrOn', '사진에서 글자 자동 입력', s.ocrOn)}</ul>
     <div class="section-footer">쿠폰 사진을 고르면 유효기간·가게·이름·금액을 읽어서 채워 줘요. 틀릴 수 있어서 저장 전에 확인해야 해요. 처음 한 번 약 12MB를 내려받고, 사진은 폰 밖으로 나가지 않아요.</div>
     ${state.user ? notifSection(s, standalone) : ''}
@@ -518,7 +534,9 @@ function centerScreen(inner) {
 }
 let renderSeq = 0;
 let composing = false; let renderAfterCompose = false;
+let sorting = false; // 홈 영역을 끄는 중
 async function render() {
+  if (sorting) return; // 끄는 동안은 화면을 갈아끼우지 않는다. 놓으면 다시 그린다
   if (composing) { renderAfterCompose = true; return; } // 한글을 조합하는 동안은 화면을 갈아끼우지 않는다
   const seq = ++renderSeq;
   if (state.gate === 'loading') return centerScreen('<div class="spinner" role="status" aria-label="불러오는 중"></div>');
@@ -924,6 +942,34 @@ function pickRect(blob, initial, mode0) {
   });
 }
 
+/* ---------- 홈 영역 순서 ---------- */
+const sectionEl = (key) => document.querySelector(`#hsecs > [data-sec="${key}"]`);
+async function moveHomeSection(key, to) {
+  const visible = [...document.querySelectorAll('#hsecs > .hsec')].map((el) => el.dataset.sec);
+  state.settings.homeOrder = moveSection(state.settings.homeOrder, visible, key, to);
+  state.showAll = false;
+  render();
+  await setSetting('homeOrder', state.settings.homeOrder);
+}
+attachSectionDrag({
+  onStart: () => { sorting = true; },
+  onDrop: async (key, to, from) => {
+    sorting = false;
+    if (to === from) render();
+    else await moveHomeSection(key, to);
+    sectionEl(key)?.scrollIntoView({ block: 'nearest' });
+  },
+});
+document.addEventListener('keydown', async (e) => {
+  const step = { ArrowUp: -1, ArrowDown: 1 }[e.key];
+  const el = step && e.target.closest?.('.grip')?.closest('.hsec');
+  if (!el || sorting) return;
+  e.preventDefault();
+  const at = [...el.parentElement.children].indexOf(el);
+  await moveHomeSection(el.dataset.sec, Math.max(0, at + step));
+  sectionEl(el.dataset.sec)?.querySelector('.grip')?.focus();
+});
+
 /* ---------- 이벤트 ---------- */
 // 검색: 입력칸은 그대로 두고 아래 목록만 바꾼다(입력칸을 새로 그리면 iOS 한글 조합이 끊겨 자모가 따로 찍혀요)
 function applyQuery(value) {
@@ -960,6 +1006,7 @@ document.addEventListener('click', async (e) => {
     case 'back': state.view = null; render(); break;
     case 'notes': state.view = { type: 'notes' }; render(); window.scrollTo(0, 0); break;
     case 'clear-q': { const qi = document.getElementById('q'); if (qi) { qi.value = ''; qi.focus(); } applyQuery(''); break; }
+    case 'show-all': state.showAll = true; render(); break;
     case 'filter': state.filter = el.dataset.f; render(); break;
     case 'fav': { const c = state.coupons.find((x) => x.id === id); await updateCoupon(id, { isFavorite: !c.isFavorite }); await afterChange(); break; }
     case 'used':
