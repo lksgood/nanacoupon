@@ -23,7 +23,7 @@ import { decideOwner } from './lib/account.js';
 import { pinPad as pinPadImpl } from './lib/pinpad.js';
 import { isValidPin, newSalt, hashPin, verifyPin, shouldLock, cooldownLeft, MAX_TRIES, PIN_MIN, PIN_MAX, PIN_LENGTHS } from './lib/lock.js';
 import { initBarcode, detectBarcode, groupDigits, canStretchBarcode } from './lib/barcode.js';
-import { shrinkImage, decode, toImageData, suggestProductRegion, cropSquare, cropBarcode, sha256Hex, MAX_BYTES } from './lib/image.js';
+import { shrinkImage, decode, toImageData, cropSquare, cropBarcode, sha256Hex, MAX_BYTES } from './lib/image.js';
 import * as fb from './lib/firebase.js';
 import { releases } from './lib/releaseNotes.js';
 import { findUpdate, applyUpdate, CHECK_EVERY_MS } from './lib/appUpdate.js';
@@ -31,6 +31,7 @@ import { syncNow, needsSync, pendingCount, lastSyncAt } from './lib/syncRunner.j
 import { tidyServer } from './lib/tombstones.js';
 import { fetchPhoto, movePhotos, stopMovingPhotos, forgetStorageProblem, photoCounts, storageProblem, problemText } from './lib/photoStore.js';
 import { keepViewport } from './lib/viewportKeeper.js';
+import { suggestProductRegion, findParts, partAt, squareAround } from './lib/product.js';
 import { guardScroll } from './lib/scrollGuard.js';
 
 const $app = document.getElementById('app');
@@ -571,6 +572,7 @@ function pictureCard(d) {
   const seg = (key, label, on) => `<button class="seg" role="radio" data-action="picture" data-k="${key}" aria-checked="${on}">${label}</button>`;
   return `<div class="card stack"><div class="picrow"><div class="prodpick${icon ? ' is-icon' : ''}">${icon ? categoryIcon(d.category) : d.thumbUrl ? `<img src="${d.thumbUrl}" alt="상품 사진">` : ''}</div>
       <div class="picside"><div class="t-headline" id="pic-lbl">목록에 보일 그림</div><div class="picseg" role="radiogroup" aria-labelledby="pic-lbl">${seg('photo', '사진', !icon)}${seg('icon', '아이콘', icon)}</div></div></div>
+    ${d.noProduct && !icon ? '<div class="t-footnote" style="color:var(--ink)">상품 그림을 못 찾았어요. 아이콘을 쓰거나 상품 부분을 직접 골라 주세요.</div>' : ''}
     ${icon ? '' : '<button class="btn btn-bordered btn-block" data-action="crop">상품 부분 고르기</button>'}</div>`;
 }
 function categoryField(d) {
@@ -849,7 +851,7 @@ async function buildDraft(file) {
     console.warn('barcode failed', e);
   }
   const region = found ? { x: found.region.x / scale, y: found.region.y / scale, w: found.region.w / scale, h: found.region.h / scale } : null;
-  const thumbRegion = suggestProductRegion(imageData, found ? found.region : null);
+  const { found: hasProduct, region: thumbRegion } = suggestProductRegion(imageData, found ? found.region : null);
   const sc = 1 / scale;
   const thumbRegionFull = { x: thumbRegion.x * sc, y: thumbRegion.y * sc, w: thumbRegion.w * sc, h: thumbRegion.h * sc };
   const thumb = await cropSquare(bmp, thumbRegionFull);
@@ -857,7 +859,7 @@ async function buildDraft(file) {
   const dup = !!(await db.images.where('sha256').equals(sha).first());
   const crop = region ? await cropBarcode(file, region).catch(() => null) : null;
   const draft = {
-    imageBlob: file, thumb, thumbRegion: thumbRegionFull, thumbUrl: URL.createObjectURL(thumb), sha256: sha, width: bmp.width, height: bmp.height, dup,
+    imageBlob: file, thumb, thumbRegion: thumbRegionFull, noProduct: !hasProduct, thumbUrl: URL.createObjectURL(thumb), sha256: sha, width: bmp.width, height: bmp.height, dup,
     productName: '', issuer: '', expiryDate: parseLooseDate(file.name), amount: '', memo: '',
     barcodeValue: found?.value || '', barcodeType: found?.type || '', barcodeRegion: region,
     preview: crop ? URL.createObjectURL(crop) : '',
@@ -925,26 +927,29 @@ async function saveForm() {
 async function openCropFor(v) {
   const d = v.draft;
   let blob = d.imageBlob;
-  if (!blob && v.editId) blob = (await db.images.get(state.coupons.find((x) => x.id === v.editId)?.imageId))?.blob;
+  const saved = v.editId ? state.coupons.find((x) => x.id === v.editId) : null;
+  if (!blob && saved) blob = (await db.images.get(saved.imageId))?.blob;
   if (!blob) { toast('원본 이미지가 없어요'); return; }
   const keep = readForm(); // 입력하던 글자는 남겨 둔다
   Object.assign(d, keep);
-  const region = await pickSquare(blob, d.thumbRegion);
+  const region = await pickSquare(blob, d.thumbRegion, d.barcodeRegion || saved?.barcodeRegion);
   if (!region) return;
   const thumb = await cropSquare(blob, region);
   d.thumbRegion = region;
+  d.noProduct = false;
   d.thumbUrl = URL.createObjectURL(thumb);
   if (v.editId) d.newThumb = thumb; else d.thumb = thumb;
   render();
 }
 
-// 캡처 위에 정사각형 칸을 얹고, 끌어서 옮기고 슬라이더로 크기를 바꾼다. 취소하면 null.
-function pickSquare(blob, initial) {
+// 캡처 위에 정사각형 칸을 얹는다. 그림을 톡 누르면 그 그림에 맞추고, 끌어서 옮기거나 크기를 바꿀 수도 있다. 취소하면 null.
+const CROP_HINT = '상품을 톡 누르면 칸을 맞춰요. 칸을 끌면 옮겨지고, 모서리 점을 끌거나 두 손가락으로 벌리면 커져요';
+const TAP_MOVE = 8; const TAP_MS = 500; // 이보다 많이 움직이거나 오래 누르면 톡 누른 게 아니다
+function pickSquare(blob, initial, barcodeRegion = null) {
   return new Promise(async (resolve) => {
     const bmp = await createImageBitmap(blob);
     const W = bmp.width;
     const H = bmp.height;
-    bmp.close?.();
     const url = URL.createObjectURL(blob);
     const maxSide = Math.min(W, H);
     let side = Math.min(maxSide, Math.max(40, initial?.w || maxSide * 0.5));
@@ -952,7 +957,7 @@ function pickSquare(blob, initial) {
     let y = Math.min(Math.max(0, initial?.y ?? 0), H - side);
     $overlay.innerHTML = `<div class="viewer cropper"><div class="vbar" style="justify-content:space-between"><button class="btn btn-plain" style="color:#fff" data-c="cancel">취소</button><span class="t-headline" style="color:#fff;align-self:center">상품 부분 고르기</span><button class="btn btn-plain" style="color:#fff" data-c="ok">적용</button></div>
       <div class="cropstage"><div class="cropwrap"><img src="${url}" alt="쿠폰 원본" draggable="false"><div class="cropbox" aria-label="상품 이미지 영역"><i class="chd" data-h="nw"></i><i class="chd" data-h="ne"></i><i class="chd" data-h="sw"></i><i class="chd" data-h="se"></i></div></div></div>
-      <div class="cropctl"><span style="color:#fff;font:400 15px var(--font-body)">칸 안을 끌면 옮겨지고, 모서리 점을 끌거나 두 손가락으로 벌리면 커져요</span></div></div>`;
+      <div class="cropctl"><span role="status" style="color:#fff;font:400 15px var(--font-body);word-break:keep-all">${CROP_HINT}</span></div></div>`;
     document.activeElement?.blur?.(); // 입력하다 눌렀으면 키보드를 닫는다. 열려 있으면 화면이 밀린 채 뜬다
     const wrap = $overlay.querySelector('.cropwrap');
     const box = $overlay.querySelector('.cropbox');
@@ -965,6 +970,22 @@ function pickSquare(blob, initial) {
     // 한 손가락: 칸 안쪽을 끌면 이동, 모서리 점을 끌면 크기. 두 손가락: 벌리고 오므려 크기.
     const ptrs = new Map();
     let mode = null; let st = null;
+    let tap = null; // 톡 누른 건지 보는 중: 누른 자리와 시각, 그때의 칸
+    let parts = null; // 그림 덩어리들. 처음 누를 때 한 번만 찾는다
+    const hint = $overlay.querySelector('.cropctl span');
+    const fitTo = (px, py) => {
+      if (!parts) {
+        const { imageData, scale: s } = toImageData(bmp);
+        const b = barcodeRegion;
+        parts = findParts(imageData, b && { x: b.x * s, y: b.y * s, w: b.w * s, h: b.h * s })
+          .map((p) => ({ ...p, x: p.x / s, y: p.y / s, w: p.w / s, h: p.h / s }));
+      }
+      const part = partAt(parts, px, py, W * 0.04);
+      hint.textContent = part ? CROP_HINT : '여기서는 그림을 못 찾았어요. 칸을 끌어서 맞춰 주세요';
+      if (!part) return;
+      const r = squareAround(part, W, H);
+      side = r.w; x = r.x; y = r.y; clampBox(); draw();
+    };
     const toImg = (e) => { const r = wrap.getBoundingClientRect(); return { px: ((e.clientX - r.left) / r.width) * W, py: ((e.clientY - r.top) / r.height) * H, k: W / r.width }; };
     const startPinch = () => {
       const [p1, p2] = [...ptrs.values()];
@@ -975,9 +996,10 @@ function pickSquare(blob, initial) {
       if (ptrs.size >= 2) return;
       ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
       try { wrap.setPointerCapture(e.pointerId); } catch { /* 합성 이벤트 */ }
-      if (ptrs.size === 2) { startPinch(); return; }
+      if (ptrs.size === 2) { tap = null; startPinch(); return; }
       const h = e.target.closest?.('[data-h]');
       const { px, py } = toImg(e);
+      tap = h ? null : { cx: e.clientX, cy: e.clientY, at: e.timeStamp, x, y };
       if (h) {
         const hx = h.dataset.h.includes('w'); const hy = h.dataset.h.includes('n');
         mode = 'resize'; st = { ax: hx ? x + side : x, ay: hy ? y + side : y, hx, hy };
@@ -989,6 +1011,7 @@ function pickSquare(blob, initial) {
       const cur = ptrs.get(e.pointerId);
       if (!cur) return;
       cur.x = e.clientX; cur.y = e.clientY;
+      if (tap && Math.hypot(e.clientX - tap.cx, e.clientY - tap.cy) > TAP_MOVE) tap = null;
       if (mode === 'pinch' && ptrs.size === 2) {
         const [p1, p2] = [...ptrs.values()];
         const ratio = (Math.hypot(p1.x - p2.x, p1.y - p2.y) || 1) / st.d;
@@ -1007,7 +1030,13 @@ function pickSquare(blob, initial) {
       draw();
     });
     const end = (e) => {
-      ptrs.delete(e.pointerId);
+      if (!ptrs.delete(e.pointerId)) return;
+      if (tap && e.type === 'pointerup' && e.timeStamp - tap.at < TAP_MS) {
+        x = tap.x; y = tap.y; draw(); // 누르는 동안 살짝 밀린 칸은 되돌린다
+        const { px, py } = toImg(e);
+        fitTo(px, py);
+      }
+      tap = null;
       if (ptrs.size === 1 && mode === 'pinch') { mode = null; } // 한 손가락만 남으면 다음 터치까지 쉼
       if (ptrs.size === 0) mode = null;
     };
@@ -1016,6 +1045,7 @@ function pickSquare(blob, initial) {
       const b = e.target.closest('[data-c]');
       if (!b) return;
       URL.revokeObjectURL(url);
+      bmp.close?.();
       closeOverlay();
       resolve(b.dataset.c === 'ok' ? { x, y, w: side, h: side } : null);
     };
