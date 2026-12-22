@@ -206,3 +206,34 @@ input[type=date]{min-height:30px;font:400 16px var(--font-body)}
 .ticket .name{font:400 18px/1.25 var(--font-display)}
 .noexp{margin:0 var(--layout-gutter);padding:12px var(--sp-16);border:2px dashed var(--separator-opaque);border-radius:var(--r-lg);font:400 15px/1.5 var(--font-body);color:var(--label-secondary);word-break:keep-all}
 .noexp b{font:400 16px var(--font-display);color:var(--ink)}
+
+/* 카테고리 아이콘과 고르기 */
+.caticon{width:40px;height:40px;flex:none;display:block;fill:none;stroke:var(--ink);stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
+.giftbox .body .caticon{width:50px;height:50px;margin-bottom:8px}
+.couponbox .thumb .caticon{width:36px;height:36px}
+.ticket .pic.is-icon{display:grid;place-items:center;background:var(--box)}
+.ticket .pic .caticon{width:44px;height:44px}
+.barcode-box .lid .prod .caticon{width:54px;height:54px;margin:7px}
+.picrow{display:flex;align-items:center;gap:14px}
+.picside{flex:1;min-width:0}
+.picrow .prodpick{width:80px;height:80px}
+.prodpick.is-icon{display:grid;place-items:center}
+.prodpick .caticon{width:54px;height:54px}
+.picseg{display:grid;grid-template-columns:1fr 1fr;margin-top:8px;border:var(--outline);border-radius:var(--r-md);overflow:hidden}
+.picseg .seg{min-height:var(--target-min);border:0;background:var(--surface);color:var(--label);font:400 16px var(--font-display);cursor:pointer}
+.picseg .seg[aria-checked="true"]{background:var(--primary);color:var(--on-primary)}
+.catfield{width:100%;text-align:left;cursor:pointer;font:400 17px var(--font-display);color:var(--ink)}
+.catfield .caticon{width:28px;height:28px}
+.catfield span{flex:1}
+.catfield .is-empty{font-family:var(--font-body);color:var(--label-secondary)}
+.catgrid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+.cat{display:flex;flex-direction:column;align-items:center;gap:5px;padding:10px 0 9px;border:var(--outline);border-radius:var(--r-md);background:var(--surface);font:400 13px/1.15 var(--font-display);letter-spacing:-.4px;color:var(--ink);white-space:nowrap;cursor:pointer}
+.cat .caticon{width:44px;height:44px}
+.cat[aria-checked="true"]{background:var(--box-lemon);box-shadow:var(--elev-1)}
+.catchips{display:flex;gap:var(--sp-8);margin-top:10px;padding:3px var(--layout-gutter);overflow-x:auto;scrollbar-width:none}
+.catchips::-webkit-scrollbar{display:none}
+.catchip{display:inline-flex;align-items:center;gap:5px;flex:none;height:42px;padding:0 14px 0 9px;border:var(--outline);border-radius:var(--r-full);background:var(--surface);font:400 16px var(--font-display);color:var(--ink);cursor:pointer}
+.catchip .caticon{width:26px;height:26px}
+.catchip[aria-pressed="true"]{background:var(--box-lemon)}
+.picseg .seg:focus-visible,.catfield:focus-visible,.cat:focus-visible,.catchip:focus-visible{outline:3px solid var(--ring);outline-offset:-3px}
+@media (max-width:360px){.catgrid{gap:8px}.cat{font-size:11.5px}} /* 좁은 폰에서 "상품권·금액권"이 칸을 넘지 않게 */

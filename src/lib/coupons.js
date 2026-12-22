@@ -1,5 +1,6 @@
 import { db } from './db.js';
 import { daysLeft, isTrashDue } from './dates.js';
+import { pictureFields } from './categories.js';
 
 export const BOX_COLORS = ['orange', 'sky', 'lemon', 'mint', 'pink'];
 
@@ -59,6 +60,7 @@ export async function createCoupon({ fields, image }) {
     trashReason: null,
     trashedAt: null,
     memo: (fields.memo || '').trim(),
+    ...pictureFields(fields),
     imageId,
     imageMime: image?.mimeType || '',
     thumbRegion: fields.thumbRegion || null,
