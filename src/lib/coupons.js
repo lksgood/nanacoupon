@@ -126,3 +126,13 @@ export async function listCoupons() {
   const all = await db.coupons.toArray();
   return all.filter((c) => !c.purged);
 }
+
+// 임박 기준 일수. 직접 입력한 글자가 범위 안의 정수가 아니면 null
+export const THRESHOLD_MIN = 1;
+export const THRESHOLD_MAX = 30;
+export function parseThreshold(text) {
+  const s = String(text ?? '').trim();
+  if (!/^\d+$/.test(s)) return null;
+  const n = Number(s);
+  return n >= THRESHOLD_MIN && n <= THRESHOLD_MAX ? n : null;
+}

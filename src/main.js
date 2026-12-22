@@ -8,7 +8,7 @@ import zxingWasmUrl from 'zxing-wasm/reader/zxing_reader.wasm?url';
 
 import { db, getSetting, setSetting, clearLocalData } from './lib/db.js';
 import {
-  boxColorFor, compareByExpiry, matchesQuery, isExpiring, createCoupon, updateCoupon,
+  boxColorFor, compareByExpiry, matchesQuery, isExpiring, parseThreshold, THRESHOLD_MIN, THRESHOLD_MAX, createCoupon, updateCoupon,
   trashCoupon, restoreCoupon, purgeCoupon, purgeExpiredTrash, listCoupons,
 } from './lib/coupons.js';
 import { daysLeft, urgency, formatDday, formatExpiry, formatShort, formatMonthDay, trashDaysLeft, isValidDateStr, parseLooseDate } from './lib/dates.js';
@@ -237,6 +237,50 @@ function confirmDialog({ title, message, ok = '확인', destructive = false }) {
     };
   });
 }
+// 목록에서 하나 고르기. options는 [값, 이름] 목록이고, 바깥을 누르거나 취소하면 undefined를 돌려준다.
+function pickDialog({ title, options, value }) {
+  return new Promise((resolve) => {
+    $overlay.innerHTML = `<div class="overlay-scrim"><div class="sheet" role="dialog" aria-modal="true" aria-label="${esc(title)}"><div class="grabber"></div><div class="sh-title">${esc(title)}</div>
+      <ul class="list is-inset picklist" role="radiogroup">${options.map(([v, label], i) => `<li><button class="row" role="radio" aria-checked="${v === value}" data-i="${i}"><span>${esc(label)}</span>${v === value ? `<span class="trail">${ico('check')}</span>` : ''}</button></li>`).join('')}</ul>
+      <button class="btn btn-bordered btn-block mt" data-i="-1">취소</button></div></div>`;
+    $overlay.onclick = (e) => {
+      const b = e.target.closest('[data-i]');
+      if (!b && e.target.closest('.sheet')) return;
+      closeOverlay();
+      resolve(options[Number(b?.dataset.i ?? -1)]?.[0]);
+    };
+  });
+}
+// 숫자 하나 입력받기. parse(글자)가 null이면 창을 닫지 않고 error를 보여 준다. 취소하면 null.
+function numberDialog({ title, message, value, unit, parse, error }) {
+  return new Promise((resolve) => {
+    $overlay.innerHTML = `<div class="overlay-scrim top"><form class="alert" role="dialog" aria-modal="true" aria-label="${esc(title)}" novalidate>
+      <div class="al-body"><div class="al-title">${esc(title)}</div><div class="al-msg" data-role="msg" role="status">${esc(message)}</div>
+      <label class="textfield numfield"><input type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" enterkeyhint="done" value="${esc(value)}" aria-label="${esc(title)}"><span>${esc(unit)}</span></label></div>
+      <div class="al-actions"><button type="button" data-r="0">취소</button><button type="submit">확인</button></div></form></div>`;
+    const input = $overlay.querySelector('input');
+    input.focus(); input.select(); // 누른 순간에 바로 해야 iOS가 숫자 키보드를 띄운다
+    $overlay.querySelector('form').onsubmit = (e) => {
+      e.preventDefault();
+      const n = parse(input.value);
+      if (n === null) {
+        const m = $overlay.querySelector('[data-role=msg]');
+        m.textContent = error; m.classList.add('is-error');
+        input.closest('.textfield').classList.add('is-error'); input.focus(); input.select();
+        return;
+      }
+      closeOverlay(); resolve(n);
+    };
+    $overlay.onclick = (e) => {
+      if (!e.target.closest('[data-r="0"]') && e.target.closest('.alert')) return;
+      closeOverlay(); resolve(null);
+    };
+  });
+}
+async function setThreshold(n) {
+  state.settings.threshold = n;
+  await setSetting('threshold', n); await syncPushSettings(); render();
+}
 const closeOverlay = () => { $overlay.innerHTML = ''; $overlay.onclick = null; };
 
 function couponMeta(c) {
@@ -381,14 +425,14 @@ function settingsHtml() {
   const used = state.usage ? `${(state.usage.usage / 1048576).toFixed(1)}MB / ${(state.usage.quota / 1048576).toFixed(0)}MB` : '확인 중';
   return `<div class="navbar is-large"><span class="nb-title">설정</span></div>
     <div class="section-header">계정</div><ul class="list is-inset">${account}</ul>
-    <div class="section-header">만료 임박</div><ul class="list is-inset"><li class="row"><span>임박 기준</span><span class="trail"><div class="stepper"><button data-action="thr" data-d="-1" aria-label="빼기">${ico('minus', 'ico--sm')}</button><span class="val">${s.threshold}일</span><button data-action="thr" data-d="1" aria-label="더하기">${ico('plus', 'ico--sm')}</button></div></span></li></ul>
+    <div class="section-header">만료 임박</div><ul class="list is-inset"><li class="row"><span>임박 기준</span><span class="trail"><div class="stepper"><button data-action="thr" data-d="-1" aria-label="빼기">${ico('minus', 'ico--sm')}</button><button class="val" data-action="thr-input" aria-label="임박 기준 ${s.threshold}일, 눌러서 직접 입력">${s.threshold}일</button><button data-action="thr" data-d="1" aria-label="더하기">${ico('plus', 'ico--sm')}</button></div></span></li></ul>
     <div class="section-header">홈 화면</div><ul class="list is-inset">${toggleRow('showFav', '즐겨찾기 보이기', s.showFav)}${toggleRow('showExp', '만료 임박 보이기', s.showExp)}${toggleRow('expFirst', '만료 임박을 위에 두기', s.expFirst)}</ul>
     <div class="section-footer">숨겨도 쿠폰은 전체 목록에 그대로 있어요. 이 설정은 이 폰에만 적용돼요.</div>
     <div class="section-header">쿠폰 등록</div><ul class="list is-inset">${toggleRow('ocrOn', '사진에서 글자 자동 입력', s.ocrOn)}</ul>
     <div class="section-footer">쿠폰 사진을 고르면 유효기간·가게·이름·금액을 읽어서 채워 줘요. 틀릴 수 있어서 저장 전에 확인해야 해요. 처음 한 번 약 12MB를 내려받고, 사진은 폰 밖으로 나가지 않아요.</div>
     ${state.user ? notifSection(s, standalone) : ''}
     <div class="section-header">앱 잠금</div><ul class="list is-inset">${s.lockHash
-      ? `<li class="row clickable" data-action="lock-delay"><span>잠그는 시점<span class="sub">앱을 나갔다 돌아왔을 때</span></span><span class="trail">${esc((LOCK_DELAYS.find((d) => d[0] === s.lockDelay) || LOCK_DELAYS[1])[1])}</span></li>
+      ? `<li class="row clickable" data-action="lock-delay"><span>잠그는 시점<span class="sub">앱을 나갔다 돌아왔을 때</span></span><span class="trail">${esc((LOCK_DELAYS.find((d) => d[0] === s.lockDelay) || LOCK_DELAYS[1])[1])} ${ico('chevron-right', 'ico--sm')}</span></li>
          <li class="row clickable" data-action="lock-change"><span>PIN 바꾸기</span><span class="trail">${ico('chevron-right', 'ico--sm')}</span></li>
          <li class="row clickable" data-action="lock-off"><span>앱 잠금 끄기</span><span class="trail">${ico('chevron-right', 'ico--sm')}</span></li>`
       : `<li class="row clickable" data-action="lock-on"><span>앱 잠금 켜기<span class="sub">PIN ${PIN_LENGTHS.join('자리 또는 ')}자리</span></span><span class="trail">${ico('chevron-right', 'ico--sm')}</span></li>`}</ul>
@@ -983,12 +1027,19 @@ document.addEventListener('click', async (e) => {
       }
       break;
     case 'lock-delay': {
-      const i = LOCK_DELAYS.findIndex((d) => d[0] === state.settings.lockDelay);
-      state.settings.lockDelay = LOCK_DELAYS[(i + 1) % LOCK_DELAYS.length][0];
+      const v = await pickDialog({ title: '잠그는 시점', options: LOCK_DELAYS, value: state.settings.lockDelay });
+      if (v === undefined) break;
+      state.settings.lockDelay = v;
       await setSetting('lockDelay', state.settings.lockDelay); render(); break;
     }
     case 'notif-hour': { state.settings.notifHour = (state.settings.notifHour + Number(el.dataset.d) + 24) % 24; await setSetting('notifHour', state.settings.notifHour); await syncPushSettings(); render(); break; }
-    case 'thr': { const n = Math.min(30, Math.max(1, state.settings.threshold + Number(el.dataset.d))); state.settings.threshold = n; await setSetting('threshold', n); await syncPushSettings(); render(); break; }
+    case 'thr': await setThreshold(Math.min(THRESHOLD_MAX, Math.max(THRESHOLD_MIN, state.settings.threshold + Number(el.dataset.d)))); break;
+    case 'thr-input': {
+      const range = `${THRESHOLD_MIN}~${THRESHOLD_MAX}`;
+      const n = await numberDialog({ title: '임박 기준', message: `만료 며칠 전부터 임박으로 볼까요? (${range}일)`, value: state.settings.threshold, unit: '일', parse: parseThreshold, error: `${range} 사이 숫자로 적어 주세요` });
+      if (n !== null) await setThreshold(n);
+      break;
+    }
     case 'login': doLogin(); break;
     case 'logout':
       if (await confirmDialog({ title: '로그아웃할까요?', message: '로그아웃하면 이 폰의 쿠폰을 지울지도 물어봐요.', ok: '로그아웃' })) {
