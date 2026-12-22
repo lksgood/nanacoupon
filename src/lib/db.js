@@ -30,6 +30,13 @@ export async function clearLocalData() {
   });
 }
 
+// 이 폰의 쿠폰이 '모두 지우기'보다 먼저 받은 것인지. erasedAt: 서버에 남은 지운 시각(없으면 null)
+// 이 폰이 로그인할 때 이미 있던 표시(eraseSeen)는 그 뒤에 새로 시작한 것이라 지울 까닭이 아니다.
+export async function wasErased(uid, erasedAt) {
+  return erasedAt !== null && erasedAt !== await getSetting(`eraseSeen:${uid}`, null);
+}
+export const rememberErase = (uid, erasedAt) => setSetting(`eraseSeen:${uid}`, erasedAt);
+
 // 서버 데이터를 지운 뒤 다시 로그인하면 이 폰의 쿠폰과 사진을 새로 올리게 한다.
 export async function markAllUnsent() {
   resetCount++;

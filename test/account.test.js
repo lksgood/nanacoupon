@@ -1,7 +1,7 @@
 import 'fake-indexeddb/auto';
 import { describe, it, expect } from 'vitest';
 import { decideOwner } from '../src/lib/account.js';
-import { db, setSetting, getSetting, clearLocalData } from '../src/lib/db.js';
+import { db, setSetting, getSetting, clearLocalData, wasErased, rememberErase } from '../src/lib/db.js';
 
 describe('쿠폰 주인 판단', () => {
   it('기록이 없으면 지금 계정을 주인으로 삼는다(이전 버전 폰 포함)', () => {
@@ -29,4 +29,15 @@ describe('이 폰 데이터 지우기', () => {
     expect(await getSetting('lockHash', '')).toBe('h');
   });
   it('비어 있어도 오류 없이 끝난다', async () => { await expect(clearLocalData()).resolves.toBeUndefined(); });
+});
+
+describe('다른 폰에서 모두 지웠는지', () => {
+  it('지운 적이 없으면 아니다', async () => { expect(await wasErased('e1', null)).toBe(false); });
+  it('이 폰이 모르는 지운 시각이 있으면 맞다', async () => { expect(await wasErased('e1', 100)).toBe(true); });
+  it('로그인할 때 이미 있던 표시는 지울 까닭이 아니고, 그 뒤에 또 지우면 맞다', async () => {
+    await rememberErase('e1', 100);
+    expect(await wasErased('e1', 100)).toBe(false);
+    expect(await wasErased('e1', 200)).toBe(true);
+    expect(await wasErased('e2', 100)).toBe(true);
+  });
 });
