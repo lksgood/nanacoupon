@@ -14,6 +14,13 @@ service firebase.storage {
       allow delete: if allowed() && request.auth.uid == uid;
     }
 
+    // 글자 읽기 파일(누구나 받을 수 있는 공개 라이브러리). 배포 계정만 올리고, 목록은 못 본다.
+    // 쿠폰 사진은 위의 users/ 규칙만 따른다.
+    match /public/ocr/{hash}/{file} {
+      allow get: if true;
+      allow list, write: if false;
+    }
+
     match /{allPaths=**} {
       allow read, write: if false;
     }
