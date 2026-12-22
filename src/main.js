@@ -13,7 +13,7 @@ import {
   trashCoupon, restoreCoupon, purgeCoupon, purgeExpiredTrash, listCoupons,
 } from './lib/coupons.js';
 import { daysLeft, urgency, formatDday, formatDate, formatExpiry, formatDay, hourLabel, trashDueText, isValidDateStr, parseLooseDate } from './lib/dates.js';
-import { CATEGORIES, categoryOf, categoryIcon, pictureFields, showsIcon, usedCategories } from './lib/categories.js';
+import { CATEGORIES, categoryOf, categoryIcon, categoryLine, pictureFields, showsIcon, usedCategories } from './lib/categories.js';
 import { normalizeOrder, moveSection } from './lib/homeOrder.js';
 import { listCount } from './lib/listCount.js';
 import { attachSectionDrag } from './lib/sectionDrag.js';
@@ -684,7 +684,7 @@ async function detailHtml(id) {
   const blocks = {
     info: `<div class="dblock ${box}" data-block="info"><div class="lid">${c.imageId || showsIcon(c) ? `<div class="prod">${thumbImg(c)}</div>` : ''}
         <div class="t-footnote" style="color:var(--on-box)">${esc(c.issuer)}</div><div class="t-title1 name">${esc(c.productName)}</div>
-        <div style="display:flex;align-items:center;gap:8px;margin-top:8px">${badge}<span class="t-subheadline" style="color:var(--on-box)">${esc(formatExpiry(c.expiryDate))}</span></div></div></div>`,
+        <div style="display:flex;align-items:center;gap:8px;margin-top:8px">${badge}<span class="t-subheadline" style="color:var(--on-box)">${esc(formatExpiry(c.expiryDate))}</span></div>${categoryLine(c.category)}</div></div>`,
     amount: c.amount && `<div class="dblock card" data-block="amount"><div class="t-caption1">금액·내용</div><div class="t-headline">${esc(c.amount)}</div></div>`,
     memo: c.memo && `<div class="dblock card" data-block="memo"><div class="t-caption1">메모</div><div class="t-callout" style="white-space:pre-wrap">${esc(c.memo)}</div></div>`,
     original: c.imageId && `<div class="dblock" data-block="original"><button class="btn btn-bordered btn-block" data-action="original" data-id="${esc(c.imageId)}">${ico('image', 'ico--sm')}원본 이미지 보기</button></div>`,
