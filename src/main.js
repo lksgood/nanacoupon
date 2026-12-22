@@ -22,6 +22,7 @@ import { recognizeText } from './lib/ocr.js';
 import { parseCoupon } from './lib/ocrParse.js';
 import { autoCategory } from './lib/shops.js';
 import { decideOwner } from './lib/account.js';
+import { refreshAdmin, rememberedAdmin } from './lib/admin.js';
 import { pinPad as pinPadImpl } from './lib/pinpad.js';
 import { isValidPin, newSalt, hashPin, verifyPin, shouldLock, cooldownLeft, MAX_TRIES, PIN_MIN, PIN_MAX, PIN_LENGTHS } from './lib/lock.js';
 import { initBarcode, detectBarcode, groupDigits, canStretchBarcode } from './lib/barcode.js';
@@ -49,6 +50,7 @@ const state = {
   coupons: [],
   settings: { threshold: 7, showFav: true, showExp: true, homeOrder: normalizeOrder(null) },
   user: null,
+  admin: false, // 앱 관리자인지. 보여 줄지만 정하고, 권한은 서버 규칙이 막는다
   gate: 'loading', // loading | login | denied | app
   syncing: false,
   syncError: '',
@@ -529,6 +531,10 @@ function photoRow() {
     : p.stored < p.total ? '동기화할 때마다 이어서 올려요' : ''; // 다 올렸으면 숫자만 보여 준다
   return `<li class="row"><span>사진 저장소(Storage)${sub ? `<span class="sub">${esc(sub)}</span>` : ''}</span><span class="trail" style="white-space:nowrap">${p.stored}/${p.total}장</span></li>`;
 }
+// 앱 관리자에게만 보이는 항목. 서버를 쓰는 기능을 더할 때는 firestore.rules에서도 isAdmin()으로 막는다
+function adminSection() {
+  return `<div class="section-header">앱 관리자</div><ul class="list is-inset"><li class="row"><span>화면 크기 값<span class="sub" id="screen-report"></span></span></li></ul>`;
+}
 function settingsHtml() {
   const s = state.settings;
   const standalone = window.matchMedia('(display-mode: standalone)').matches || navigator.standalone;
@@ -561,7 +567,8 @@ function settingsHtml() {
       <li class="row"><span>사용량</span><span class="trail">${used}</span></li>
       <li class="row"><span>홈 화면 앱으로 실행 중</span><span class="trail">${standalone ? '예' : '아니요'}</span></li></ul>
     <div class="section-footer">앱 아이콘을 지우면 이 폰의 쿠폰도 사라져요. 로그인해 두면 같은 구글 계정으로 다시 불러올 수 있어요.</div>
-    <div class="section-header">정보</div><ul class="list is-inset"><li class="row"><span><a href="./privacy.html">개인정보 처리방침</a></span></li><li class="row clickable" data-action="notes"><span>버전과 업데이트 노트<span class="sub">빌드 ${esc(__BUILD__)}</span></span><span class="trail">v${esc(__VERSION__)} ${ico('chevron-right', 'ico--sm')}</span></li><li class="row"><span>화면 크기 값<span class="sub" id="screen-report"></span></span></li></ul>`;
+    <div class="section-header">정보</div><ul class="list is-inset"><li class="row"><span><a href="./privacy.html">개인정보 처리방침</a></span></li><li class="row clickable" data-action="notes"><span>버전과 업데이트 노트<span class="sub">빌드 ${esc(__BUILD__)}</span></span><span class="trail">v${esc(__VERSION__)} ${ico('chevron-right', 'ico--sm')}</span></li></ul>
+    ${state.admin ? adminSection() : ''}`;
 }
 
 /* ---------- 화면: 업데이트 노트 ---------- */
@@ -1333,7 +1340,7 @@ document.addEventListener('click', async (e) => {
       }
       break;
     case 'erase-all': await eraseAll(); break;
-    case 'sync': runSync(true); break;
+    case 'sync': runSync(true); updateAdmin(true); break;
     case 'update': el.disabled = true; el.textContent = '바꾸는 중…'; applyUpdate(); break;
     default: break;
   }
@@ -1446,8 +1453,18 @@ function openFromLink() {
   history.replaceState(null, '', location.pathname);
   if (state.coupons.some((c) => c.id === id)) state.view = { type: 'detail', id };
 }
+// 관리자인지 확인해서 바뀌었으면 설정 화면을 다시 그린다
+async function updateAdmin(recheck = false) {
+  if (!state.user || !navigator.onLine) return;
+  const { uid } = state.user;
+  const yes = await refreshAdmin(uid, () => withTimeout(fb.checkAdmin(), 20000), { recheck });
+  if (state.user?.uid !== uid || state.admin === yes) return;
+  state.admin = yes;
+  if (state.tab === 'settings' && !state.view) render();
+}
 async function onUser(user) {
   state.user = user ? { uid: user.uid, email: user.email } : null;
+  state.admin = false;
   if (!user) { state.gate = 'login'; render(); await wipeIfOwnerErased(); return; }
   let allowed = await getSetting(`allowed:${user.uid}`, false);
   if (!allowed) {
@@ -1488,11 +1505,13 @@ async function onUser(user) {
     }
   }
   await setSetting('ownerUid', user.uid);
+  state.admin = await rememberedAdmin(user.uid);
   state.gate = 'app';
   await reload();
   openFromLink();
   render();
   autoSync();
+  updateAdmin();
 }
 
 async function boot() {

@@ -115,6 +115,17 @@ export async function checkAllowed(uid) {
   }
 }
 
+// 앱 관리자인지 규칙에 묻는다(firestore.rules의 isAdmin). 관리자가 아니면 읽기가 거부된다
+export async function checkAdmin() {
+  try {
+    await getDocFromServer(doc(fs, 'admin', 'check'));
+    return true;
+  } catch (e) {
+    if (e?.code === 'permission-denied') return false;
+    throw e;
+  }
+}
+
 // syncedAt: 서버가 마지막으로 받은 시각(서버 시계). '지난번 뒤에 바뀐 것'을 이 값으로 찾는다.
 const couponDoc = (uid, id) => doc(fs, 'users', uid, 'coupons', id);
 const tidyDoc = (uid) => doc(fs, 'users', uid, 'meta', 'tidy');

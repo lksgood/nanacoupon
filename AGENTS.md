@@ -26,6 +26,8 @@ GPT·Codex·Claude와 사람이 작업 전에 읽는 공통 안내예요. 문서
 ## 권한과 접근
 
 - 로그인한 구글 계정이 Firestore `config/allowlist` 문서의 `emails` 배열에 있어야 써요. 이 문서는 콘솔에서만 고쳐요(앱은 읽기·쓰기 불가).
+- 앱 관리자는 같은 문서의 `admins` 배열에 이메일이 있는 계정이에요(`emails`에도 있어야 해요). 규칙은 `firestore.rules`의 `isAdmin()`이에요. 관리자 전용 기능이 서버를 쓰면 꼭 이 함수로 막고, 화면에서 숨기기만 하지 않아요. 앱에서 관리자 항목은 `src/main.js`의 `adminSection()`에 넣고, 보일지는 `state.admin`(30일 기억, `src/lib/admin.js`)으로 정해요. 관리자도 다른 사람의 쿠폰은 못 봐요.
+- 관리자 이메일은 코드, 규칙, 문서, 테스트, 커밋, PR에 적지 않아요(공개 저장소).
 - 사용자 데이터는 `users/{uid}/…` 아래에만 있고 본인 uid만 읽고 써요. 규칙은 `firestore.rules`, `storage.rules`.
 - 서비스 계정 Secret(`FIREBASE_SERVICE_ACCOUNT`)이 있어서 main에 합치면 규칙·색인·`functions/`·Hosting이 Actions로 배포돼요. 새 구글 API가 필요한 기능을 넣으면 사용자가 구글 클라우드에서 그 API를 켜야 해요(배포 계정에는 켜는 권한이 없어요).
 - Firebase 웹 설정 값은 공개 값이라 `src/lib/firebase.js`에 있어요. 비밀 키는 코드에 넣지 않아요.
@@ -33,7 +35,8 @@ GPT·Codex·Claude와 사람이 작업 전에 읽는 공통 안내예요. 문서
 
 ## Firebase 구조
 
-- `config/allowlist`: 허용 이메일 목록(콘솔에서만 수정)
+- `config/allowlist`: 허용 이메일 목록 `emails`, 앱 관리자 이메일 목록 `admins`(둘 다 배열, 콘솔에서만 수정)
+- `admin/check`: 만들지 않는 문서. 읽기가 허락되면 관리자라는 뜻
 - `users/{uid}/coupons/{couponId}`: 쿠폰 정보. 마지막 변경(`updatedAt`)이 이기는 방식. `syncedAt`은 서버가 받은 시각이고, 평소에는 올리기만 하고, 읽을 때는 이 값으로 바뀐 것만 찾아요(`src/lib/syncRunner.js`). 쿠폰 문서를 쓰는 코드는 `syncedAt`을 꼭 서버 시각으로 같이 써요
 - `users/{uid}/meta/tidy`: 이 시각(`removedUpTo`)까지의 삭제 기록은 서버에서 정리했다는 표시(`src/lib/tombstones.js`)
 - `users/{uid}/meta/bundle`: 쿠폰 정보 전체를 압축한 백업 묶음(`src/lib/bundle.js`). 30일 점검 때 새로 만들어요. 삭제 기록을 지우는 코드는 묶음을 먼저 새로 만들어야 해요

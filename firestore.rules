@@ -8,6 +8,18 @@ service cloud.firestore {
         && request.auth.token.email in get(/databases/$(database)/documents/config/allowlist).data.emails;
     }
 
+    // 앱 관리자: 같은 문서의 admins 배열(콘솔에서만 고친다). 관리자 전용 기능의 규칙은 이 함수로 막는다.
+    // 문서를 하나 더 읽지 않게 허용 목록과 같은 문서에 둔다. 다른 사람의 쿠폰을 여는 데는 쓰지 않는다
+    function isAdmin() {
+      return allowed()
+        && request.auth.token.email in get(/databases/$(database)/documents/config/allowlist).data.get('admins', []);
+    }
+
+    // 앱이 '내가 관리자인지' 묻는 자리. 문서는 만들지 않고, 읽기가 허락되면 관리자다
+    match /admin/check {
+      allow get: if isAdmin();
+    }
+
     // 쿠폰은 본인 uid 경로에서만, 허용된 계정만
     match /users/{uid}/{document=**} {
       allow read, write: if allowed() && request.auth.uid == uid;
