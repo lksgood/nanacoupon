@@ -110,17 +110,23 @@ export function scrollToTop(el, { smooth = true, win = window } = {}) {
   el.addEventListener('touchstart', stop, { passive: true }); // 다시 손을 대면 그만둔다
 }
 
-// 설정 > 정보에 보이는 화면 크기 값. 틈이 또 생기면 캡처 한 장으로 원인을 좁힐 수 있다
-export function screenReport(win = window) {
+// 화면의 최대 높이와 위아래 안전 영역. 잠깐 보이지 않는 칸을 넣어서 잰다
+export function measureEdges(win = window) {
   const doc = win.document;
-  const vv = win.visualViewport;
   const probe = doc.createElement('div');
   probe.style.cssText = 'position:absolute;visibility:hidden;width:0;height:100lvh;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);box-sizing:content-box';
   doc.body.appendChild(probe);
   const cs = win.getComputedStyle(probe);
-  const n = (v) => Math.round(parseFloat(v) || 0);
-  const [lvh, top, bottom] = [n(cs.height), n(cs.paddingTop), n(cs.paddingBottom)];
+  const edges = { lvh: px(cs.height), top: px(cs.paddingTop), bottom: px(cs.paddingBottom) };
   probe.remove();
+  return edges;
+}
+const px = (v) => Math.round(parseFloat(v) || 0);
+// 앱 관리자에게 보이는 화면 크기 값(screenHud.js). 틈이 또 생기면 캡처 한 장으로 원인을 좁힐 수 있다
+export function screenReport(win = window, { lvh, top, bottom } = measureEdges(win)) {
+  const doc = win.document;
+  const vv = win.visualViewport;
+  const n = px;
   const bar = doc.querySelector('.tabbar-wrap')?.getBoundingClientRect().bottom;
   return [
     `화면 ${win.screen.width}×${win.screen.height}`, `창 ${n(win.innerHeight)}`, `보임 ${vv ? `${n(vv.height)}+${n(vv.offsetTop)}` : '-'}`,

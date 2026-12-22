@@ -23,6 +23,7 @@ import { parseCoupon } from './lib/ocrParse.js';
 import { autoCategory } from './lib/shops.js';
 import { decideOwner } from './lib/account.js';
 import { refreshAdmin, rememberedAdmin } from './lib/admin.js';
+import { createScreenHud } from './lib/screenHud.js';
 import { createUsagePanel } from './lib/usagePanel.js';
 import { pinPad as pinPadImpl } from './lib/pinpad.js';
 import { isValidPin, newSalt, hashPin, verifyPin, shouldLock, cooldownLeft, MAX_TRIES, PIN_MIN, PIN_MAX, PIN_LENGTHS } from './lib/lock.js';
@@ -34,7 +35,7 @@ import { findUpdate, applyUpdate, CHECK_EVERY_MS } from './lib/appUpdate.js';
 import { syncNow, needsSync, pendingCount, lastSyncAt } from './lib/syncRunner.js';
 import { tidyServer } from './lib/tombstones.js';
 import { fetchPhoto, movePhotos, stopMovingPhotos, forgetStorageProblem, photoCounts, storageProblem, problemText } from './lib/photoStore.js';
-import { lockPage, screenReport, scrollToTop } from './lib/appShell.js';
+import { lockPage, scrollToTop } from './lib/appShell.js';
 import { suggestProductRegion, findParts, partAt, squareAround } from './lib/product.js';
 import { guardScroll } from './lib/scrollGuard.js';
 
@@ -184,6 +185,7 @@ async function loadSettings() {
   s.notifOn = await getSetting('notifOn', false);
   s.notifHour = await getSetting('notifHour', 9);
   s.pushToken = await getSetting('pushToken', '');
+  s.screenHud = await getSetting('screenHud', false); // 관리자: 화면 크기 값 띄우기
   state.lastSync = await lastSyncAt();
 }
 async function reload() {
@@ -540,7 +542,8 @@ function adminSection() {
 const ADMIN_TABS = [['usage', '사용량'], ['screen', '화면 크기 값']];
 function adminHtml() {
   const body = state.adminTab === 'screen'
-    ? '<ul class="list is-inset"><li class="row"><span>화면 크기 값<span class="sub" id="screen-report"></span></span></li></ul>'
+    ? `<ul class="list is-inset">${toggleRow('screenHud', '화면 크기 값 띄우기', state.settings.screenHud)}</ul>
+    <div class="section-footer">켜면 어느 화면에서나 맨 위에 값이 떠요. 화면이 틀어지면 그대로 캡처해 주세요. 이 폰에만 적용돼요.</div>`
     : '<div class="pad" id="usage-panel"></div>';
   return `<div class="navbar"><button class="btn btn-icon" data-action="back" aria-label="뒤로">${ico('back')}</button><span class="nb-title">앱 관리자</span></div>
     <div class="admin-tabs" role="tablist" aria-label="앱 관리자 탭">${ADMIN_TABS.map(([id, label]) => `<button role="tab" aria-selected="${state.adminTab === id}" data-action="admin-tab" data-tab="${id}">${label}</button>`).join('')}</div>${body}`;
@@ -708,7 +711,8 @@ function centerScreen(inner) {
 }
 // 페이지가 아니라 .screen 칸이 스크롤된다(src/lib/appShell.js)
 function scrollTop() { const el = $app.querySelector(':scope > .screen'); if (el) el.scrollTop = 0; }
-function showScreenReport() { const el = document.getElementById('screen-report'); if (el) el.textContent = screenReport(); }
+const screenHud = createScreenHud();
+const showScreenHud = () => screenHud.show(state.gate === 'app' && state.admin === true && state.settings.screenHud === true);
 let renderSeq = 0;
 let composing = false; let renderAfterCompose = false;
 let sorting = false; // 홈 영역이나 상세의 바코드를 끄는 중
@@ -722,6 +726,7 @@ async function render() {
   if (composing) { renderAfterCompose = true; return; } // 한글을 조합하는 동안은 화면을 갈아끼우지 않는다
   const seq = ++renderSeq;
   if (state.view?.type === 'admin' && !state.admin) state.view = null;
+  showScreenHud();
   if (!usageOpen()) usagePanel.unmount(); // 떠나면 서버를 더 읽지 않는다
   if (state.gate === 'loading') return centerScreen('<div class="spinner" role="status" aria-label="불러오는 중"></div>');
   if (state.gate === 'login') {
@@ -740,7 +745,7 @@ async function render() {
   if (v?.type === 'form') { html = formHtml(v); tabbar = false; }
   else if (v?.type === 'detail') { html = await detailHtml(v.id); tabbar = false; }
   else if (v?.type === 'notes') { html = notesHtml(); tabbar = false; }
-  else if (v?.type === 'admin') html = adminHtml(); // 화면 크기 값이 하단 메뉴 자리도 재므로 메뉴를 그대로 둔다
+  else if (v?.type === 'admin') html = adminHtml();
   else if (state.tab === 'trash') html = trashHtml();
   else if (state.tab === 'settings') html = settingsHtml();
   else html = homeHtml();
@@ -759,7 +764,7 @@ async function render() {
   if (tabbar) screen.insertAdjacentHTML('afterend', `<div class="tabbar-wrap">${updateBarHtml()}${tabbarHtml()}</div>`);
   if (hadFocus) { const n = document.getElementById('q'); n?.focus(); n?.setSelectionRange(caret, caret); }
   screen.scrollTop = keepScroll;
-  showScreenReport();
+  showScreenHud();
   hydrateImages($app);
   hydrateBarcode();
   manageWakeLock(v?.type === 'detail');
@@ -1477,6 +1482,7 @@ async function updateAdmin(recheck = false) {
   const yes = await refreshAdmin(uid, () => withTimeout(fb.checkAdmin(), 20000), { recheck });
   if (state.user?.uid !== uid || state.admin === yes) return;
   state.admin = yes;
+  showScreenHud();
   if (state.tab === 'settings' && (!state.view || state.view.type === 'admin')) render();
 }
 async function onUser(user) {
@@ -1579,8 +1585,4 @@ function onStatusTap() {
   if (screen) scrollToTop(screen, { smooth: !window.matchMedia('(prefers-reduced-motion: reduce)').matches });
 }
 lockPage({ onStatusTap: navigator.standalone === true ? onStatusTap : null }); // navigator.standalone은 iPhone 홈 화면 앱에서만 true
-// 화면 크기 값은 지금 상태를 보여 준다. scroll은 위로 전해지지 않아 capture로 받는다
-let reportTimer = 0;
-document.addEventListener('scroll', () => { clearTimeout(reportTimer); reportTimer = setTimeout(showScreenReport, 150); }, { capture: true, passive: true });
-window.addEventListener('resize', showScreenReport);
 boot();
