@@ -213,8 +213,8 @@ input[type=date]{min-height:30px;font:400 16px var(--font-body)}
 .favcard{display:flex;flex-direction:column;flex:none;width:150px;padding:0;overflow:hidden;background:var(--box);border:var(--outline);border-radius:var(--r-lg);box-shadow:var(--elev-1);color:var(--on-box);text-align:left;cursor:pointer}
 .favcard:active{transform:translate(3px,3px);box-shadow:none}
 .favcard:focus-visible{outline:3px solid var(--ring);outline-offset:-3px}
-.favcard .pic{position:relative;display:grid;place-items:center;width:100%;height:112px;flex:none;overflow:hidden;background:var(--surface);border-bottom:var(--outline)}
-.favcard .pic img{border-radius:0}
+.favcard .pic{position:relative;display:grid;place-items:center;width:100%;aspect-ratio:1;box-sizing:content-box;flex:none;overflow:hidden;background:var(--surface);border-bottom:var(--outline)} /* 고른 상품 부분이 정사각형이라 칸도 정사각형이어야 잘리지 않는다 */
+.favcard .pic img{position:absolute;inset:0;border-radius:0}
 .favcard .pic .caticon{width:70px;height:70px}
 .favcard .pic .dday{position:absolute;top:7px;right:7px;font-size:16px}
 .favcard .txt{display:flex;flex-direction:column;flex:1;width:100%;gap:2px;padding:9px 11px 10px}
