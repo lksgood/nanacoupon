@@ -5,6 +5,7 @@ import { pinPad } from '../src/lib/pinpad.js';
 let root;
 beforeEach(() => { document.body.innerHTML = '<div id="lock" hidden></div>'; root = document.getElementById('lock'); });
 const down = (k) => root.querySelector(`[data-k="${k}"]`).dispatchEvent(new Event('pointerdown', { bubbles: true, cancelable: true }));
+const up = (k, type = 'pointerup') => root.querySelector(`[data-k="${k}"]`).dispatchEvent(new Event(type, { bubbles: true }));
 const dotsOn = () => root.querySelectorAll('.pindots i.on').length;
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -59,8 +60,23 @@ describe('숫자판(자릿수를 모르는 예전 PIN)', () => {
   });
   it('취소 버튼은 null을 돌려준다', async () => {
     const p = pinPad({ root, title: 't', cancelable: true, check: async () => ({ ok: true }) });
-    down('x');
+    down('x'); up('x');
     expect(await p).toBe(null);
+  });
+  it('취소는 손을 뗄 때 닫혀서, 그 손가락의 touchstart와 click이 뒤 화면으로 가지 않는다', async () => {
+    const behind = document.createElement('button'); let hits = 0; behind.onclick = () => { hits += 1; }; document.body.append(behind);
+    const p = pinPad({ root, title: 't', cancelable: true, check: async () => ({ ok: true }) });
+    down('x'); expect(root.hidden).toBe(false);
+    const ts = new Event('touchstart', { bubbles: true, cancelable: true });
+    root.querySelector('[data-k="x"]').dispatchEvent(ts); expect(ts.defaultPrevented).toBe(true);
+    up('x'); expect(await p).toBe(null); expect(root.hidden).toBe(true);
+    const click = () => behind.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 }));
+    click(); expect(hits).toBe(0); // 같은 손가락의 click은 버린다
+    behind.dispatchEvent(new Event('pointerdown', { bubbles: true })); click(); expect(hits).toBe(1); // 새로 누르면 바로 된다
+  });
+  it('취소를 누르다 터치가 끊기면 닫지 않는다', () => {
+    pinPad({ root, title: 't', cancelable: true, check: async () => ({ ok: true }) });
+    down('x'); up('x', 'pointercancel'); expect(root.hidden).toBe(false);
   });
   it('pointerdown 뒤 이어지는 click은 두 번 입력되지 않고, 보조 기능 click(detail 0)은 입력된다', async () => {
     const p = pinPad({ root, title: 't', check: async () => ({ ok: true }) });

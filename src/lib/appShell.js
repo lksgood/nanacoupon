@@ -18,7 +18,8 @@ export function keyboardHeight({ innerHeight, height, scale, typing }) {
 
 // onStatusTap을 주면 화면 맨 위 시계(상태표시줄)를 눌렀을 때 부른다. iOS는 이 누르기를 앱에 알려 주지 않고 페이지만 맨 위로 올린다.
 // 그래서 페이지를 1px만 길게 만들어 1px 내려 두고(app.css의 .tap-top), 손대지 않았는데 0으로 올라가면 누른 것으로 본다.
-const QUIET = 400; // 손가락, 키보드, 화면 크기 변화 뒤 이만큼은 누르기로 보지 않는다
+const QUIET = 400; // 키보드나 화면 크기가 바뀐 뒤 이만큼은 누르기로 보지 않는다
+const QUIET_TOUCH = 100; // 손을 뗐거나 자리를 되돌린 직후
 const PUT_BACK = 300; // 맨 위로 가는 iOS 움직임이 끝난 뒤 1px 자리로 돌린다
 
 export function lockPage({ win = window, onStatusTap = null } = {}) {
@@ -29,11 +30,12 @@ export function lockPage({ win = window, onStatusTap = null } = {}) {
   const rest = onStatusTap ? 1 : 0; // 페이지가 늘 머무는 자리
   let atRest = false;
   let touching = false;
-  let busyAt = -Infinity;
+  let busyUntil = 0;
   let timer = 0;
   root.classList.toggle('tap-top', !!onStatusTap);
-  const busy = () => { busyAt = win.performance.now(); };
-  const settle = () => { if (!touching && !isTyping(doc.activeElement) && (win.scrollX || win.scrollY !== rest)) win.scrollTo(0, rest); atRest = win.scrollY === rest; };
+  const busy = (ms) => { busyUntil = Math.max(busyUntil, win.performance.now() + ms); };
+  const onChange = () => busy(QUIET);
+  const settle = () => { if (!touching && !isTyping(doc.activeElement) && (win.scrollX || win.scrollY !== rest)) { win.scrollTo(0, rest); busy(QUIET_TOUCH); } atRest = win.scrollY === rest; };
   function update() {
     const typing = isTyping(doc.activeElement);
     const next = vv ? keyboardHeight({ innerHeight: win.innerHeight, height: vv.height, scale: vv.scale, typing }) : 0;
@@ -44,7 +46,7 @@ export function lockPage({ win = window, onStatusTap = null } = {}) {
     // 입력칸을 보여 주려고 iOS가 페이지를 올리는 것만 허용하고, 입력이 끝나면 바로 처음 자리로 둔다
     if (typing) { atRest = false; return; }
     if (rest && win.scrollY <= 0) { // 0으로 올라간 것은 누르기일 수 있어서 잠시 뒤에 돌린다
-      if (atRest && !touching && win.performance.now() - busyAt > QUIET) onStatusTap();
+      if (atRest && !touching && win.performance.now() > busyUntil) onStatusTap();
       atRest = false;
       win.clearTimeout(timer);
       timer = win.setTimeout(settle, PUT_BACK);
@@ -54,22 +56,58 @@ export function lockPage({ win = window, onStatusTap = null } = {}) {
     [win, 'scroll'], [win, 'resize'], [win, 'pageshow'], [doc, 'visibilitychange'], [doc, 'focusin'],
     ...(vv ? [[vv, 'resize'], [vv, 'scroll']] : []),
   ];
-  const onTouch = (e) => { touching = e.touches.length > 0; busy(); if (!touching) { win.clearTimeout(timer); timer = win.setTimeout(settle, PUT_BACK); } };
+  // 누르는 동안 화면을 다시 그려 누른 칸이 사라지면 touchend가 문서까지 올라오지 않는다. 그래서 누른 칸에서 직접 받는다
+  const onTouchEnd = (e) => {
+    if (e.touches.length) return;
+    touching = false;
+    busy(QUIET_TOUCH);
+    if (win.scrollY === rest) return; // 페이지가 제자리면 손을 뗀 직후의 시계 누르기도 받는다
+    atRest = false;
+    win.clearTimeout(timer);
+    timer = win.setTimeout(settle, PUT_BACK);
+  };
+  const onTouchStart = (e) => {
+    touching = true;
+    ['touchend', 'touchcancel'].forEach((name) => e.target.addEventListener(name, onTouchEnd, { once: true, passive: true }));
+  };
   const later = () => win.setTimeout(update, 0); // focusout 때는 아직 입력칸이 활성이고, 다음 칸으로 넘어가는 중일 수도 있다
   const marks = rest ? [[win, 'resize'], [win, 'pageshow'], [doc, 'visibilitychange'], [doc, 'focusin'], [doc, 'focusout'], ...(vv ? [[vv, 'resize']] : [])] : [];
-  const touches = rest ? ['touchstart', 'touchend', 'touchcancel'] : [];
-  marks.forEach(([t, name]) => t.addEventListener(name, busy, { passive: true })); // update보다 먼저 등록해서 먼저 적힌다
-  touches.forEach((name) => doc.addEventListener(name, onTouch, { passive: true }));
+  marks.forEach(([t, name]) => t.addEventListener(name, onChange, { passive: true })); // update보다 먼저 등록해서 먼저 적힌다
+  if (rest) doc.addEventListener('touchstart', onTouchStart, { capture: true, passive: true });
   on.forEach(([t, name]) => t.addEventListener(name, update, { passive: true }));
   doc.addEventListener('focusout', later);
   update();
   settle();
   return () => {
     win.clearTimeout(timer);
-    marks.forEach(([t, name]) => t.removeEventListener(name, busy));
-    touches.forEach((name) => doc.removeEventListener(name, onTouch));
+    marks.forEach(([t, name]) => t.removeEventListener(name, onChange));
+    doc.removeEventListener('touchstart', onTouchStart, { capture: true });
     on.forEach(([t, name]) => t.removeEventListener(name, update)); doc.removeEventListener('focusout', later);
   };
+}
+
+// 칸을 맨 위로 올린다. iPhone은 손을 뗀 뒤 저절로 미끄러지거나 끝에서 튕기는 동안에는 이 명령을 무시해서,
+// 먼저 미끄러짐을 멈추고, 그래도 안 움직이면 바로 옮긴다
+export function scrollToTop(el, { smooth = true, win = window } = {}) {
+  if (el.scrollTop <= 0) return;
+  el.style.overflowY = 'hidden';
+  let left = 12;
+  let last = el.scrollTop;
+  let timer = 0;
+  const stop = () => { win.clearTimeout(timer); el.removeEventListener('touchstart', stop); };
+  const watch = () => {
+    if (el.scrollTop <= 0 || !left) { stop(); return; }
+    left -= 1;
+    if (el.scrollTop >= last - 1) el.scrollTo({ top: 0, behavior: 'instant' });
+    last = el.scrollTop;
+    timer = win.setTimeout(watch, 150);
+  };
+  win.requestAnimationFrame(() => {
+    el.style.overflowY = '';
+    el.scrollTo({ top: 0, behavior: smooth ? 'smooth' : 'instant' });
+    timer = win.setTimeout(watch, 150);
+  });
+  el.addEventListener('touchstart', stop, { passive: true }); // 다시 손을 대면 그만둔다
 }
 
 // 설정 > 정보에 보이는 화면 크기 값. 틈이 또 생기면 캡처 한 장으로 원인을 좁힐 수 있다
