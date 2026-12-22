@@ -23,6 +23,7 @@ import { parseCoupon } from './lib/ocrParse.js';
 import { autoCategory } from './lib/shops.js';
 import { decideOwner } from './lib/account.js';
 import { refreshAdmin, rememberedAdmin } from './lib/admin.js';
+import { createUsagePanel } from './lib/usagePanel.js';
 import { pinPad as pinPadImpl } from './lib/pinpad.js';
 import { isValidPin, newSalt, hashPin, verifyPin, shouldLock, cooldownLeft, MAX_TRIES, PIN_MIN, PIN_MAX, PIN_LENGTHS } from './lib/lock.js';
 import { initBarcode, detectBarcode, groupDigits, canStretchBarcode } from './lib/barcode.js';
@@ -50,6 +51,7 @@ const state = {
   coupons: [],
   settings: { threshold: 7, showFav: true, showExp: true, homeOrder: normalizeOrder(null) },
   user: null,
+  adminTab: 'usage', // 앱 관리자 화면에서 보던 탭
   admin: false, // 앱 관리자인지. 보여 줄지만 정하고, 권한은 서버 규칙이 막는다
   gate: 'loading', // loading | login | denied | app
   syncing: false,
@@ -531,10 +533,20 @@ function photoRow() {
     : p.stored < p.total ? '동기화할 때마다 이어서 올려요' : ''; // 다 올렸으면 숫자만 보여 준다
   return `<li class="row"><span>사진 저장소(Storage)${sub ? `<span class="sub">${esc(sub)}</span>` : ''}</span><span class="trail" style="white-space:nowrap">${p.stored}/${p.total}장</span></li>`;
 }
-// 앱 관리자에게만 보이는 항목. 서버를 쓰는 기능을 더할 때는 firestore.rules에서도 isAdmin()으로 막는다
+// 앱 관리자에게만 보이는 화면. 설정 맨 아래 '앱 관리자'를 누르면 열린다. 항목을 더할 때는 ADMIN_TABS와 adminHtml에 넣고, 서버를 쓰는 기능을 더할 때는 firestore.rules에서도 isAdmin()으로 막는다
 function adminSection() {
-  return `<div class="section-header">앱 관리자</div><ul class="list is-inset"><li class="row"><span>화면 크기 값<span class="sub" id="screen-report"></span></span></li></ul>`;
+  return `<ul class="list is-inset mt"><li class="row clickable" role="button" data-action="admin"><span>앱 관리자<span class="sub">사용량, 화면 크기 값</span></span><span class="trail">${ico('chevron-right', 'ico--sm')}</span></li></ul>`;
 }
+const ADMIN_TABS = [['usage', '사용량'], ['screen', '화면 크기 값']];
+function adminHtml() {
+  const body = state.adminTab === 'screen'
+    ? '<ul class="list is-inset"><li class="row"><span>화면 크기 값<span class="sub" id="screen-report"></span></span></li></ul>'
+    : '<div class="pad" id="usage-panel"></div>';
+  return `<div class="navbar"><button class="btn btn-icon" data-action="back" aria-label="뒤로">${ico('back')}</button><span class="nb-title">앱 관리자</span></div>
+    <div class="admin-tabs" role="tablist" aria-label="앱 관리자 탭">${ADMIN_TABS.map(([id, label]) => `<button role="tab" aria-selected="${state.adminTab === id}" data-action="admin-tab" data-tab="${id}">${label}</button>`).join('')}</div>${body}`;
+}
+const usagePanel = createUsagePanel({ overlay: $overlay, closeOverlay, source: fb });
+const usageOpen = () => state.gate === 'app' && state.view?.type === 'admin' && state.adminTab === 'usage';
 function settingsHtml() {
   const s = state.settings;
   const standalone = window.matchMedia('(display-mode: standalone)').matches || navigator.standalone;
@@ -709,6 +721,8 @@ async function render() {
   if (sorting) return; // 끄는 동안은 화면을 갈아끼우지 않는다. 놓으면 다시 그린다
   if (composing) { renderAfterCompose = true; return; } // 한글을 조합하는 동안은 화면을 갈아끼우지 않는다
   const seq = ++renderSeq;
+  if (state.view?.type === 'admin' && !state.admin) state.view = null;
+  if (!usageOpen()) usagePanel.unmount(); // 떠나면 서버를 더 읽지 않는다
   if (state.gate === 'loading') return centerScreen('<div class="spinner" role="status" aria-label="불러오는 중"></div>');
   if (state.gate === 'login') {
     return centerScreen(`<img class="logo" src="./icons/icon-192.png" alt="">
@@ -726,6 +740,7 @@ async function render() {
   if (v?.type === 'form') { html = formHtml(v); tabbar = false; }
   else if (v?.type === 'detail') { html = await detailHtml(v.id); tabbar = false; }
   else if (v?.type === 'notes') { html = notesHtml(); tabbar = false; }
+  else if (v?.type === 'admin') html = adminHtml(); // 화면 크기 값이 하단 메뉴 자리도 재므로 메뉴를 그대로 둔다
   else if (state.tab === 'trash') html = trashHtml();
   else if (state.tab === 'settings') html = settingsHtml();
   else html = homeHtml();
@@ -740,6 +755,7 @@ async function render() {
   $app.querySelector(':scope > .tabbar-wrap')?.remove();
   screen.className = `screen ${tabbar ? 'has-tabbar' : ''} ${tabbar && state.update ? 'has-update' : ''}`;
   screen.innerHTML = html;
+  if (usageOpen()) usagePanel.mount(document.getElementById('usage-panel'));
   if (tabbar) screen.insertAdjacentHTML('afterend', `<div class="tabbar-wrap">${updateBarHtml()}${tabbarHtml()}</div>`);
   if (hadFocus) { const n = document.getElementById('q'); n?.focus(); n?.setSelectionRange(caret, caret); }
   screen.scrollTop = keepScroll;
@@ -1232,6 +1248,8 @@ document.addEventListener('click', async (e) => {
     case 'open': state.view = { type: 'detail', id }; render(); scrollTop(); break;
     case 'back': state.view = null; render(); break;
     case 'notes': state.view = { type: 'notes' }; render(); scrollTop(); break;
+    case 'admin': state.view = { type: 'admin' }; render(); scrollTop(); break;
+    case 'admin-tab': state.adminTab = el.dataset.tab; render(); scrollTop(); break;
     case 'clear-q': { const qi = document.getElementById('q'); if (qi) { qi.value = ''; qi.focus(); } applyQuery(''); break; }
     case 'show-all': state.showAll = true; render(); break;
     // 전체는 카테고리까지 풀고, 임박과 카테고리는 다시 누르면 풀린다
@@ -1459,7 +1477,7 @@ async function updateAdmin(recheck = false) {
   const yes = await refreshAdmin(uid, () => withTimeout(fb.checkAdmin(), 20000), { recheck });
   if (state.user?.uid !== uid || state.admin === yes) return;
   state.admin = yes;
-  if (state.tab === 'settings' && !state.view) render();
+  if (state.tab === 'settings' && (!state.view || state.view.type === 'admin')) render();
 }
 async function onUser(user) {
   state.user = user ? { uid: user.uid, email: user.email } : null;

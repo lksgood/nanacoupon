@@ -3,7 +3,7 @@ import { getAuth, deleteUser, GoogleAuthProvider, signInWithPopup, signInWithRed
 import { getMessaging, getToken, deleteToken, isSupported } from 'firebase/messaging';
 import { getStorage, ref, uploadBytes, getBytes, deleteObject, listAll } from 'firebase/storage';
 import { seoulHour } from './dates.js';
-import { initializeFirestore, collection, getDocs, getDocsFromServer, getCountFromServer, getDocFromServer, doc, setDoc, updateDoc, deleteDoc, runTransaction, serverTimestamp, Timestamp, Bytes, where, limit, query } from 'firebase/firestore';
+import { initializeFirestore, collection, getDocs, getDocsFromServer, getCountFromServer, getDocFromServer, doc, setDoc, updateDoc, deleteDoc, runTransaction, serverTimestamp, Timestamp, Bytes, where, limit, query, onSnapshot, documentId } from 'firebase/firestore';
 
 const env = import.meta.env;
 // 웹 앱 설정 값은 비밀이 아니라 화면에 그대로 들어가는 공개 값이에요(접근은 보안 규칙과 허용 목록이 막아요).
@@ -124,6 +124,26 @@ export async function checkAdmin() {
     if (e?.code === 'permission-denied') return false;
     throw e;
   }
+}
+
+// ---- 앱 관리자: 사용량(usagePanel.js) ----
+// 서버 함수가 적는 admin/{name} 문서를 보고 있는다. 화면을 연 동안만 쓴다. 문서가 없으면 null
+export function watchAdminDoc(name, onData, onError) {
+  return onSnapshot(doc(fs, 'admin', name), (snap) => {
+    // 연결이 안 되면 '문서 없음'으로 온다. 아직 안 모은 것으로 잘못 알리지 않게 오류로 넘긴다
+    if (!snap.exists() && snap.metadata.fromCache) onError(new Error('offline'));
+    else onData(snap.exists() ? snap.data() : null);
+  }, onError);
+}
+const usageDays = () => collection(fs, 'admin', 'usage', 'history');
+export async function fetchUsageDay(day) {
+  const snap = await step(getDocFromServer(doc(usageDays(), day)));
+  return snap.exists() ? snap.data() : null;
+}
+// from~to(날짜, 문서 이름)의 지난 기록. 날짜 오름차순
+export async function fetchUsageDays(from, to, includeEnd) {
+  const snap = await step(getDocsFromServer(query(usageDays(), where(documentId(), '>=', from), where(documentId(), includeEnd ? '<=' : '<', to))));
+  return snap.docs.map((d) => ({ ...d.data(), day: d.id })).sort((a, b) => (a.day < b.day ? -1 : 1));
 }
 
 // syncedAt: 서버가 마지막으로 받은 시각(서버 시계). '지난번 뒤에 바뀐 것'을 이 값으로 찾는다.

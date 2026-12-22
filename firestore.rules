@@ -15,9 +15,15 @@ service cloud.firestore {
         && request.auth.token.email in get(/databases/$(database)/documents/config/allowlist).data.get('admins', []);
     }
 
-    // 앱이 '내가 관리자인지' 묻는 자리. 문서는 만들지 않고, 읽기가 허락되면 관리자다
-    match /admin/check {
-      allow get: if isAdmin();
+    // admin/check는 앱이 '내가 관리자인지' 묻는 자리. 문서는 만들지 않고, 읽기가 허락되면 관리자다
+    // 서버 함수가 적는 사용량(usage, usageHistory)과 청구 금액(billing)도 여기 있다. 관리자가 읽기만 하고, 앱에서는 아무도 못 쓴다
+    match /admin/{docId} {
+      allow read: if isAdmin();
+    }
+
+    // 사용량 지난 기록(서버 함수가 하루 한 번 저장)
+    match /admin/usage/history/{day} {
+      allow read: if isAdmin();
     }
 
     // 쿠폰은 본인 uid 경로에서만, 허용된 계정만
