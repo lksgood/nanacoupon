@@ -13,6 +13,14 @@ service cloud.firestore {
       allow read, write: if allowed() && request.auth.uid == uid;
     }
 
+    // '모두 지우기'를 한 시각. 계정이 지워져 로그인이 풀린 다른 폰도 확인해야 해서 uid를 아는 폰은 로그인 없이 읽는다.
+    // 시각만 들어 있고, 목록은 볼 수 없다. 쓰기는 본인만, 서버 시각으로만
+    match /erased/{uid} {
+      allow get: if true;
+      allow create, update: if allowed() && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['at']) && request.resource.data.at == request.time;
+    }
+
     match /{document=**} {
       allow read, write: if false;
     }

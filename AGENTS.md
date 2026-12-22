@@ -37,6 +37,7 @@ GPT·Codex·Claude와 사람이 작업 전에 읽는 공통 안내예요. 문서
 - `users/{uid}/coupons/{couponId}`: 쿠폰 정보. 마지막 변경(`updatedAt`)이 이기는 방식. `syncedAt`은 서버가 받은 시각이고, 평소에는 올리기만 하고, 읽을 때는 이 값으로 바뀐 것만 찾아요(`src/lib/syncRunner.js`). 쿠폰 문서를 쓰는 코드는 `syncedAt`을 꼭 서버 시각으로 같이 써요
 - `users/{uid}/meta/tidy`: 이 시각(`removedUpTo`)까지의 삭제 기록은 서버에서 정리했다는 표시(`src/lib/tombstones.js`)
 - `users/{uid}/meta/bundle`: 쿠폰 정보 전체를 압축한 백업 묶음(`src/lib/bundle.js`). 30일 점검 때 새로 만들어요. 삭제 기록을 지우는 코드는 묶음을 먼저 새로 만들어야 해요
+- `erased/{uid}`: '모두 지우기'를 한 시각(`at`). 다른 폰이 서버에 올리기 전에 읽고, 자기가 기억한 값(`eraseSeen`)과 다르면 폰을 비우고 로그아웃해요. 서버에 올리는 코드를 새로 만들면 먼저 `leaveIfErased`를 거치게 해요
 - Storage `users/{uid}/images/{imageId}`, `users/{uid}/thumbs/{imageId}`(상품 그림을 다시 고르면 `{imageId}.r번호`): 쿠폰 사진. 버킷 CORS에 앱 주소가 있어야 앱이 받을 수 있어요([결정사항](docs/결정사항.md))
 - `users/{uid}/imgdata/…`: v0.8까지 쓰던 사진 조각. 쓰지 않아요. 앱이 모든 사진이 Storage에 있는 것을 확인한 뒤 계정마다 한 번 비워요(`src/lib/photoStore.js`의 `sweepOldPhotos`)
 - `users/{uid}/devices/{token}`: 기기별 푸시 토큰, 알림 시각(`hour` 기기 시각, `kstHour` 서울 시각), 임박 기준

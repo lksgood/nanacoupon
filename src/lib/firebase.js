@@ -67,8 +67,26 @@ async function deleteCollection(col, size = 200) {
     await step(Promise.all(snap.docs.map((d) => deleteDoc(d.ref))));
   }
 }
+// '모두 지우기'를 한 시각(서버 시각, ms). 한 적이 없으면 null. 같은 계정을 쓰는 다른 폰이 이 값을 보고 스스로 비운다.
+const erasedDoc = (uid) => doc(fs, 'erased', uid);
+export async function fetchErasedAt(uid) {
+  try {
+    const snap = await getDocFromServer(erasedDoc(uid));
+    return snap.exists() ? toMs(snap.data().at) : null;
+  } catch (e) {
+    if (e?.code === 'permission-denied') return null; // 새 규칙이 아직 배포되지 않았다
+    throw e;
+  }
+}
+// 모두 지우고 다른 폰에 알리는 표시를 남긴다. 끝까지 지우지 못하면 오류를 내고 표시도 남기지 않는다.
+export async function eraseAccountData(uid) {
+  await deleteAllUserData(uid);
+  await step(setDoc(erasedDoc(uid), { at: serverTimestamp() }));
+  // 지우는 사이 다른 폰이 올린 것을 한 번 더 치운다. 표시를 남겼으니 그 뒤로는 올리지 않는다
+  try { await deleteAllUserData(uid); } catch (e) { console.warn('second erase', e); }
+}
 // 서버에 있는 내 쿠폰·사진을 모두 지운다. 끝까지 지우지 못하면 오류를 낸다.
-export async function deleteAllUserData(uid) {
+async function deleteAllUserData(uid) {
   // 정리 표시가 남으면 다시 올려야 할 쿠폰을 '지워진 쿠폰'으로 볼 수 있어서 가장 먼저 지운다
   await step(deleteDoc(tidyDoc(uid)));
   await step(deleteBundle(uid));

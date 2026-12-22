@@ -7,7 +7,7 @@ import './app.css';
 import zxingWasmUrl from 'zxing-wasm/reader/zxing_reader.wasm?url';
 
 import { ERASE_PHRASE, matchesPhrase } from './lib/erase.js';
-import { db, getSetting, setSetting, clearLocalData, markAllUnsent } from './lib/db.js';
+import { db, getSetting, setSetting, clearLocalData, markAllUnsent, wasErased, rememberErase } from './lib/db.js';
 import {
   boxColorFor, compareByExpiry, matchesQuery, isExpiring, parseThreshold, THRESHOLD_MIN, THRESHOLD_MAX, createCoupon, updateCoupon,
   trashCoupon, restoreCoupon, purgeCoupon, purgeExpiredTrash, listCoupons,
@@ -207,7 +207,12 @@ const renderAfterSync = () => { if (state.view?.type !== 'form') render(); };
 async function autoSync() {
   if (!state.user || erasing) return;
   if (await needsSync(state.user.uid)) await runSync();
-  else if (navigator.onLine) await moveToStorage();
+  else if (navigator.onLine) {
+    // 바꾼 것이 없어도 하루에 한 번은 다른 폰에서 모두 지웠는지 본다. 올릴 사진이 있으면 올리기 전에 꼭 본다
+    const due = Math.abs(Date.now() - await getSetting('eraseCheckAt', 0)) > ERASE_CHECK_MS || (await photoCounts()).unsent > 0;
+    try { if (due && await leaveIfErased()) return; } catch (e) { console.warn('erase check', e); return; }
+    await moveToStorage();
+  }
 }
 // 평소에는 바뀐 쿠폰을 서버에 백업만 하고, manual=true면 다른 기기에서 바뀐 것까지 받는다.
 // manual=true면 결과를 토스트로 알려 준다(설정의 "지금 동기화")
@@ -223,6 +228,7 @@ async function runSync(manual = false) {
   renderAfterSync();
   let verified = null;
   try {
+    if (await leaveIfErased()) { state.syncing = false; return; }
     const r = await withTimeout(syncNow(state.user.uid, { uploadOnly: !manual }), 60000);
     verified = r.verified;
     state.imagesPending = r.pendingImages || 0;
@@ -1354,7 +1360,7 @@ async function eraseAll() {
   if (erasing) return;
   if (!(await phraseDialog({
     title: '쿠폰을 모두 지울까요?',
-    message: ['서버와 이 폰에 있는 쿠폰과 사진이 모두 지워지고 로그아웃돼요. 지우면 되돌릴 수 없어요.', '같은 계정을 쓰는 다른 폰이 있으면 그 폰의 쿠폰은 남고, 서버에 다시 올라갈 수 있어요.'],
+    message: ['서버와 이 폰에 있는 쿠폰과 사진이 모두 지워지고 로그아웃돼요. 지우면 되돌릴 수 없어요.', '같은 계정을 쓰는 다른 폰도 그 폰에서 앱을 쓸 때 지워져요.'],
     phrase: ERASE_PHRASE, ok: '모두 지우기',
   }))) return;
   if (!navigator.onLine) { noticeDialog({ title: '인터넷에 연결돼 있지 않아요', message: '서버의 쿠폰까지 지우려면 인터넷이 필요해요. 아직 아무것도 지우지 않았어요.' }); return; }
@@ -1366,7 +1372,7 @@ async function eraseAll() {
     while (state.syncing) await new Promise((r) => { setTimeout(r, 100); });
     await stopMovingPhotos();
     await tidying;
-    await fb.deleteAllUserData(state.user.uid);
+    await fb.eraseAccountData(state.user.uid);
     if (state.settings.notifOn) await turnOffPush();
     await wipePhone();
   } catch (e) {
@@ -1381,6 +1387,41 @@ async function eraseAll() {
   await fb.logout().catch((e) => console.warn('logout', e));
   erasing = false;
   noticeDialog({ title: '모두 지웠어요', message: `서버와 이 폰의 쿠폰과 사진을 지우고 로그아웃했어요.${authGone ? '' : ' 구글 계정으로 로그인했던 기록은 서버에 남아 있어요.'}` });
+}
+
+// 다른 폰에서 '모두 지우기'를 했으면 이 폰의 쿠폰과 사진도 지우고 로그인 화면으로 보낸다. 서버에 올리기 전에 부른다.
+const ERASE_CHECK_MS = 24 * 60 * 60 * 1000;
+async function leaveIfErased() {
+  const { uid } = state.user;
+  const at = await withTimeout(fb.fetchErasedAt(uid), 20000);
+  if (state.user?.uid !== uid || erasing) return true; // 확인하는 사이 로그아웃했거나 이 폰에서 지우는 중
+  if (!(await wasErased(uid, at))) { await setSetting('eraseCheckAt', Date.now()); return false; }
+  erasing = true;
+  try {
+    clearTimeout(syncTimer);
+    await stopMovingPhotos();
+    await wipePhone();
+    state.view = null;
+    await fb.logout().catch((e) => console.warn('logout', e));
+  } finally { erasing = false; }
+  noticeErased();
+  return true;
+}
+function noticeErased() {
+  noticeDialog({ title: '다른 폰에서 모두 지웠어요', message: '같은 계정을 쓰는 다른 폰에서 쿠폰을 모두 지워서, 이 폰의 쿠폰과 사진도 지웠어요.' });
+}
+// 계정까지 지워지면 로그인이 저절로 풀린다. 그때 이 폰에 남은 쿠폰의 주인이 모두 지운 계정이면 함께 지운다.
+async function wipeIfOwnerErased() {
+  if (erasing || !navigator.onLine) return;
+  const uid = await getSetting('ownerUid', null);
+  if (!uid || (await db.coupons.count()) === 0) return;
+  try {
+    if (!(await wasErased(uid, await withTimeout(fb.fetchErasedAt(uid), 20000))) || state.user) return;
+    await wipePhone();
+    state.view = null;
+    render();
+    noticeErased();
+  } catch (e) { console.warn('erase check', e); }
 }
 
 async function doLogin() {
@@ -1407,7 +1448,7 @@ function openFromLink() {
 }
 async function onUser(user) {
   state.user = user ? { uid: user.uid, email: user.email } : null;
-  if (!user) { state.gate = 'login'; render(); return; }
+  if (!user) { state.gate = 'login'; render(); await wipeIfOwnerErased(); return; }
   let allowed = await getSetting(`allowed:${user.uid}`, false);
   if (!allowed) {
     // 로그인 직후 서버에서 허용 여부를 확인하는 동안 로그인 화면이 그대로 보이면
@@ -1435,6 +1476,16 @@ async function onUser(user) {
     if (!wipe) { await fb.logout(); return; }
     await clearLocalData();
     await loadSettings();
+  }
+  if (owner !== 'same') {
+    // 이 폰에서 새로 시작하는 계정이다. 전에 모두 지운 적이 있어도 지금부터 넣는 쿠폰은 지우지 않게 기억해 둔다
+    try { await rememberErase(user.uid, await withTimeout(fb.fetchErasedAt(user.uid), 20000)); } catch (e) {
+      console.warn('erase check failed', e);
+      state.gate = 'login';
+      state.loginError = `서버에 연결하지 못했어요 (${e?.code || e?.message || 'error'}). 다시 로그인해 주세요`;
+      render();
+      return;
+    }
   }
   await setSetting('ownerUid', user.uid);
   state.gate = 'app';
