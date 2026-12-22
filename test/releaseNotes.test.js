@@ -14,6 +14,14 @@ describe('release-notes.json', () => {
     expect(list.length).toBe(notes.releases.length);
     list.forEach((r) => { expect(r.version).toMatch(/^0\.\d+\.\d+$/); expect(r.changes.length).toBeGreaterThan(0); });
   });
+  it('짧게 쓴다: 제목 20자, 항목 3개, 한 항목 35자까지', () => {
+    const long = list.filter((r) => r.title.length > 20 || r.changes.length > 3 || r.changes.some((c) => c.length > 35));
+    expect(long.map((r) => r.version)).toEqual([]);
+  });
+  it('버전마다 자세한 내용이 docs/변경기록.md에 있다', () => {
+    const detail = readFileSync(new URL('../docs/변경기록.md', import.meta.url), 'utf8');
+    expect(list.filter((r) => !detail.includes(`## v${r.version} (`)).map((r) => r.version)).toEqual([]);
+  });
   it('버전이 중복되지 않고 내림차순이다', () => {
     const v = list.map((r) => r.version.split('.').map(Number));
     for (let i = 1; i < v.length; i++) {
