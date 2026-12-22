@@ -157,6 +157,9 @@ input[type=date]{min-height:30px;font:400 var(--fs-body) var(--font-body)}
 .couponbox .txt{display:flex;flex-direction:column;gap:3px}
 .couponbox .brand{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .couponbox .brand:empty{display:none}
+/* 즐겨찾기 표시. 글자 자리를 줄이지 않게 그림 모서리에 얹는다. 색과 별은 상세의 켜진 즐겨찾기 버튼에 맞추고, 작아도 보이게 별을 채운다 */
+.couponbox .thumbwrap{position:relative;flex:none}
+.couponbox .favmark{--icon-size:19px;position:absolute;top:-9px;left:-7px;display:grid;place-items:center;width:27px;height:27px;border:var(--stroke) solid var(--ink);border-radius:50%;background:var(--box-lemon);color:var(--ink)}
 .card{padding:14px var(--sp-16)}
 .list .row{padding-top:12px;padding-bottom:12px}
 .list .row .sub{margin-top:3px}

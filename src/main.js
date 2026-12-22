@@ -15,6 +15,7 @@ import {
 import { daysLeft, urgency, formatDday, formatDate, formatExpiry, formatDay, hourLabel, trashDaysLeft, isValidDateStr, parseLooseDate } from './lib/dates.js';
 import { CATEGORIES, categoryOf, categoryIcon, pictureFields, showsIcon, usedCategories } from './lib/categories.js';
 import { normalizeOrder, moveSection } from './lib/homeOrder.js';
+import { listCount } from './lib/listCount.js';
 import { attachSectionDrag } from './lib/sectionDrag.js';
 import { DETAIL_BLOCKS, barcodeIndex, afterFor } from './lib/detailLayout.js';
 import { attachBarcodeDrag } from './lib/barcodeDrag.js';
@@ -400,7 +401,7 @@ function favCardHtml(c) {
 }
 function couponBoxHtml(c) {
   return `<button class="couponbox box-${boxColorFor(c.id)}" data-action="open" data-id="${esc(c.id)}">
-    <div class="thumb">${thumbImg(c)}</div>
+    <div class="thumbwrap"><div class="thumb">${thumbImg(c)}</div>${c.isFavorite ? `<span class="favmark" role="img" aria-label="즐겨찾기">${ico('star', 'ico--filled')}</span>` : ''}</div>
     <div class="txt"><div class="brand">${esc(c.issuer)}</div><div class="name">${esc(c.productName)}</div><div class="date">${esc(formatExpiry(c.expiryDate))}</div></div>
     ${ddayPill(c)}</button>`;
 }
@@ -444,6 +445,7 @@ function homeBodyHtml() {
   const cat = cats.some((x) => x.key === state.category) ? state.category : ''; // 마지막 쿠폰을 쓰면 고른 카테고리도 풀린다
   if (cat) list = list.filter((c) => c.category === cat);
 
+  const [countAll, countShown] = listCount(active.length, list.length, { filtered: state.filter !== 'all' || !!cat, searching });
   const shown = {
     fav: s.showFav && favs.length > 0 && !searching,
     exp: s.showExp && active.length > 0 && !searching,
@@ -454,7 +456,7 @@ function homeBodyHtml() {
   const parts = {
     fav: () => ({ aside: '만료 임박순', body: `<div class="scrollrow inset">${favs.map(favCardHtml).join('')}</div>` }),
     exp: () => ({ aside: expiring.length ? `${expiring.length}개` : '', body: expiringHtml(expiring, active.find((c) => daysLeft(c.expiryDate) >= 0 && c.expiryDate)) }),
-    all: () => ({ aside: `${list.length}개`, body: `<div class="pad"><div class="segmented" role="tablist"><button class="seg" role="tab" data-action="filter" data-f="all" aria-selected="${state.filter === 'all' && !cat}">전체</button><button class="seg" role="tab" data-action="filter" data-f="soon" aria-selected="${state.filter === 'soon'}">임박</button></div></div>${cats.length ? `
+    all: () => ({ aside: `${countAll}${countShown ? ` <span class="nw">${countShown}</span>` : ''}`, body: `<div class="pad"><div class="segmented" role="tablist"><button class="seg" role="tab" data-action="filter" data-f="all" aria-selected="${state.filter === 'all' && !cat}">전체</button><button class="seg" role="tab" data-action="filter" data-f="soon" aria-selected="${state.filter === 'soon'}">임박</button></div></div>${cats.length ? `
     <div class="catchips" role="group" aria-label="카테고리로 골라 보기">${cats.map((x) => `<button class="catchip" data-action="cat" data-k="${x.key}" aria-pressed="${x.key === cat}">${categoryIcon(x.key)}${x.label}</button>`).join('')}</div>` : ''}
     <div class="pad mt stack">${list.length ? (cut ? list.slice(0, ALL_PREVIEW) : list).map(couponBoxHtml).join('') : emptyHtml(searching, active.length, cat)}${cut ? `<button class="btn btn-bordered btn-block" data-action="show-all">${list.length}개 모두 보기</button>` : ''}</div>` }),
   };
