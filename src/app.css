@@ -119,6 +119,8 @@ input[type=date]{min-height:30px;font:400 16px var(--font-body)}
 .barcode-img{cursor:zoom-in}
 
 /* 앱 잠금: 화면을 꽉 채우고 안내와 숫자판을 가운데 모아요. 누르는 즉시 반응하도록 transition 없음 */
+/* 화면 크기 값(앱 관리자). 창과 토스트보다 위, 잠금 화면보다 아래. 누르기는 뒤로 지나간다 */
+#screen-hud{position:absolute;top:var(--safe-top);left:0;right:0;z-index:150;pointer-events:none;background:rgba(0,0,0,.62);color:#fff;font:400 12px/1.45 var(--font-body);padding:5px 10px;text-align:center;overflow-wrap:anywhere}
 #lock{position:absolute;inset:0;z-index:200;background:var(--bg,#F0E8FF);display:flex;justify-content:center;overflow:hidden;-webkit-user-select:none;user-select:none}
 #lock[hidden]{display:none}
 .lockbox{width:100%;max-width:520px;height:100%;padding:calc(var(--safe-top) + 16px) 24px calc(16px + var(--safe-bottom));display:flex;flex-direction:column;align-items:center;justify-content:center;gap:clamp(16px,5vh,44px);text-align:center}
