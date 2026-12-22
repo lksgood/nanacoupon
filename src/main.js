@@ -6,6 +6,7 @@ import './tokens.css';
 import './app.css';
 import zxingWasmUrl from 'zxing-wasm/reader/zxing_reader.wasm?url';
 
+import { ERASE_PHRASE, matchesPhrase } from './lib/erase.js';
 import { db, getSetting, setSetting, clearLocalData, markAllUnsent } from './lib/db.js';
 import {
   boxColorFor, compareByExpiry, matchesQuery, isExpiring, parseThreshold, THRESHOLD_MIN, THRESHOLD_MAX, createCoupon, updateCoupon,
@@ -204,7 +205,7 @@ function withTimeout(p, ms) {
 const renderAfterSync = () => { if (state.view?.type !== 'form') render(); };
 // 앱을 열거나 돌아왔을 때. 올릴 것도 받을 까닭도 없으면 서버에 가지 않고, 못 올린 사진만 이어서 올린다
 async function autoSync() {
-  if (!state.user) return;
+  if (!state.user || erasing) return;
   if (await needsSync(state.user.uid)) await runSync();
   else if (navigator.onLine) await moveToStorage();
 }
@@ -212,6 +213,7 @@ async function autoSync() {
 // manual=true면 결과를 토스트로 알려 준다(설정의 "지금 동기화")
 async function runSync(manual = false) {
   if (!state.user) { if (manual) toast('로그인하면 동기화돼요'); return; }
+  if (erasing) return;
   if (state.syncing) { if (manual) toast('이미 동기화 중이에요'); return; }
   if (!navigator.onLine) { if (manual) toast('인터넷에 연결돼 있지 않아요'); return; }
   state.syncing = true;
@@ -249,9 +251,9 @@ async function refreshPhotoCounts() {
 }
 // 쿠폰 동기화가 끝난 뒤 뒤에서 돈다. 설정 화면을 보고 있을 때만 숫자를 새로 그린다
 let tidying = Promise.resolve();
-let erasing = false; // 서버 데이터를 지우는 중에는 묶음을 새로 만들지 않는다
+let erasing = false; // 모두 지우는 중에는 서버에 아무것도 새로 올리지 않는다
 async function moveToStorage(verified) {
-  if (!state.user) return;
+  if (!state.user || erasing) return;
   const { uid } = state.user;
   try {
     await movePhotos(uid);
@@ -326,6 +328,32 @@ function numberDialog({ title, message, value, unit, parse, error }) {
     $overlay.onclick = (e) => {
       if (!e.target.closest('[data-r="0"]') && e.target.closest('.alert')) return;
       closeOverlay(); resolve(null);
+    };
+  });
+}
+// 되돌릴 수 없는 일을 하기 전에 정해진 문장을 직접 적게 한다. 문장이 맞아야 버튼이 눌린다. 취소하면 false.
+function phraseDialog({ title, message, phrase, ok }) {
+  return new Promise((resolve) => {
+    $overlay.innerHTML = `<div class="overlay-scrim top is-tall"><form class="alert is-wide" role="dialog" aria-modal="true" aria-label="${esc(title)}" novalidate>
+      <div class="al-body"><div class="al-title">${esc(title)}</div>${message.map((m) => `<div class="al-msg">${esc(m)}</div>`).join('')}
+      <div class="al-msg">지우려면 아래 칸에 <b class="phrase">${esc(phrase)}</b>라고 적어 주세요.</div>
+      <label class="textfield phrasefield"><input type="text" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" enterkeyhint="done" placeholder="${esc(phrase)}" aria-label="확인 문장"></label></div>
+      <div class="al-actions"><button type="button" data-r="0">취소</button><button type="submit" class="is-destructive" disabled>${esc(ok)}</button></div></form></div>`;
+    const input = $overlay.querySelector('input');
+    const submit = $overlay.querySelector('[type=submit]');
+    input.focus(); // 누른 순간에 바로 해야 iOS가 키보드를 띄운다
+    // 한글은 조합하는 동안에도 input이 오고, 끝날 때만 오는 자판도 있어서 둘 다 본다
+    const check = () => { submit.disabled = !matchesPhrase(input.value, phrase); };
+    input.addEventListener('input', check);
+    input.addEventListener('compositionend', check);
+    $overlay.querySelector('form').onsubmit = (e) => {
+      e.preventDefault();
+      if (!matchesPhrase(input.value, phrase)) return;
+      closeOverlay(); resolve(true);
+    };
+    $overlay.onclick = (e) => {
+      if (!e.target.closest('[data-r="0"]')) return; // 적던 중에 바깥을 잘못 눌러도 닫지 않는다
+      closeOverlay(); resolve(false);
     };
   });
 }
@@ -469,11 +497,15 @@ async function setPush(on) {
     await setSetting('notifOn', true); await setSetting('pushToken', r.token);
     toast('알림을 켰어요');
   } else {
-    await fb.disablePush(state.user.uid, s.pushToken);
-    s.notifOn = false; s.pushToken = '';
-    await setSetting('notifOn', false); await setSetting('pushToken', '');
+    await turnOffPush();
     toast('알림을 껐어요');
   }
+}
+async function turnOffPush() {
+  const s = state.settings;
+  await fb.disablePush(state.user.uid, s.pushToken);
+  s.notifOn = false; s.pushToken = '';
+  await setSetting('notifOn', false); await setSetting('pushToken', '');
 }
 async function syncPushSettings() {
   const s = state.settings;
@@ -497,12 +529,11 @@ function settingsHtml() {
   const account = !fb.firebaseConfigured
     ? `<li class="row"><span>동기화<span class="sub">서버 설정이 아직 없어요. 이 폰에만 저장돼요.</span></span></li>`
     : state.user
-      ? `<li class="row"><span>${esc(state.user.email)}<span class="sub">${state.syncing ? '동기화 중…' : state.syncError ? esc(state.syncError) : state.lastSync ? '마지막 동기화 ' + new Date(state.lastSync).toLocaleString('ko-KR') : '아직 동기화 전'}</span></span></li>
+      ? `<li class="row clickable" role="button" data-action="account"><span>${esc(state.user.email)}<span class="sub">${state.syncing ? '동기화 중…' : state.syncError ? esc(state.syncError) : state.lastSync ? '마지막 동기화 ' + new Date(state.lastSync).toLocaleString('ko-KR') : '아직 동기화 전'}</span></span><span class="trail">${ico('chevron-right', 'ico--sm')}</span></li>
          <li class="row"><span>아직 올리지 않은 변경</span><span class="trail">${state.pending}건</span></li>
          ${state.imagesPending ? `<li class="row"><span>이미지를 아직 못 받은 쿠폰<span class="sub">다른 폰에서 올리면 받아져요. 필요 없으면 지워도 돼요.</span></span><span class="trail">${state.imagesPending}개</span></li>` : ''}
          ${photoRow()}
-         <li class="row clickable" data-action="sync"><span>지금 동기화</span><span class="trail">${ico('chevron-right', 'ico--sm')}</span></li>
-         <li class="row clickable" data-action="logout"><span style="color:var(--urgent-ink)">로그아웃</span></li>`
+         <li class="row clickable" data-action="sync"><span>지금 동기화</span><span class="trail">${ico('chevron-right', 'ico--sm')}</span></li>`
       : `<li class="row clickable" data-action="login"><span>구글로 로그인</span><span class="trail">${ico('chevron-right', 'ico--sm')}</span></li>`;
   const used = state.usage ? `${(state.usage.usage / 1048576).toFixed(1)}MB / ${(state.usage.quota / 1048576).toFixed(0)}MB` : '확인 중';
   return `<div class="navbar is-large"><span class="nb-title">설정</span></div>
@@ -524,7 +555,6 @@ function settingsHtml() {
       <li class="row"><span>사용량</span><span class="trail">${used}</span></li>
       <li class="row"><span>홈 화면 앱으로 실행 중</span><span class="trail">${standalone ? '예' : '아니요'}</span></li></ul>
     <div class="section-footer">앱 아이콘을 지우면 이 폰의 쿠폰도 사라져요. 로그인해 두면 같은 구글 계정으로 다시 불러올 수 있어요.</div>
-    ${state.user ? `<div class="section-header">내 데이터</div><ul class="list is-inset"><li class="row clickable" data-action="server-delete"><span style="color:var(--urgent-ink)">서버 데이터 모두 지우기<span class="sub">서버의 쿠폰·이미지를 지우고 로그아웃해요</span></span><span class="trail">${ico('chevron-right', 'ico--sm')}</span></li></ul>` : ''}
     <div class="section-header">정보</div><ul class="list is-inset"><li class="row"><span><a href="./privacy.html">개인정보 처리방침</a></span></li><li class="row clickable" data-action="notes"><span>버전과 업데이트 노트<span class="sub">빌드 ${esc(__BUILD__)}</span></span><span class="trail">v${esc(__VERSION__)} ${ico('chevron-right', 'ico--sm')}</span></li><li class="row"><span>화면 크기 값<span class="sub" id="screen-report"></span></span></li></ul>`;
 }
 
@@ -1284,43 +1314,74 @@ document.addEventListener('click', async (e) => {
       break;
     }
     case 'login': doLogin(); break;
+    case 'account': openAccountSheet(); break;
     case 'logout':
       if (await confirmDialog({ title: '로그아웃할까요?', message: '로그아웃하면 이 폰의 쿠폰을 지울지도 물어봐요.', ok: '로그아웃' })) {
         await refreshPhotoCounts();
         const unsent = state.photos.unsent;
         if (state.pending + unsent > 0 && !(await confirmDialog({ title: '아직 올리지 못한 변경이 있어요', message: `쿠폰 ${state.pending}건, 사진 ${unsent}장이 서버에 올라가지 않았어요. 이 상태에서 로그아웃하면 지운 뒤 복구할 수 없을 수 있어요. 계속할까요?`, ok: '계속', destructive: true }))) break;
-        if (state.settings.notifOn) { await fb.disablePush(state.user.uid, state.settings.pushToken); state.settings.notifOn = false; state.settings.pushToken = ''; await setSetting('notifOn', false); await setSetting('pushToken', ''); }
+        if (state.settings.notifOn) await turnOffPush();
         const wipe = await confirmDialog({ title: '이 폰의 쿠폰도 지울까요?', message: '남겨 두면 같은 계정으로 다시 로그인할 때 그대로 쓰고, 지우면 다시 로그인할 때 서버에서 불러와요. 취소를 누르면 남겨요.', ok: '지우기', destructive: true });
-        if (wipe) { await clearLocalData(); await loadSettings(); state.coupons = []; urlCache.clear(); barcodeCache.clear(); }
+        if (wipe) await wipePhone();
         await fb.logout();
       }
       break;
-    case 'server-delete':
-      if (await confirmDialog({ title: '서버 데이터를 모두 지울까요?', message: '서버에 올려 둔 쿠폰과 이미지가 모두 지워져요. 이 폰의 쿠폰은 남지만 다른 기기에서는 사라져요. 되돌릴 수 없어요.', ok: '모두 지우기', destructive: true })
-        && await confirmDialog({ title: '정말 지울까요?', message: '한 번 더 확인해요. 서버 데이터는 복구할 수 없어요.', ok: '지우기', destructive: true })) {
-        try {
-          erasing = true;
-          await stopMovingPhotos();
-          await tidying;
-          const { count: n, storageError } = await fb.deleteAllUserData(state.user.uid);
-          await markAllUnsent();
-          if (storageError) { // 계정을 지우면 남은 사진을 지울 수 없게 되므로 로그인 기록은 남긴다
-            await fb.logout();
-            noticeDialog({ title: '사진을 다 지우지 못했어요', message: `쿠폰 정보는 지웠지만 저장소의 사진이 남았을 수 있어요 (${storageError}). 다시 로그인해서 한 번 더 지워 주세요.` });
-            break;
-          }
-          const authGone = await fb.deleteAuthUser();
-          await setSetting('lastSyncAt', null);
-          toast(`서버 데이터 ${n}건을 지웠어요${authGone ? '' : ' (로그인 기록은 남아 있어요)'}`);
-          await fb.logout();
-        } catch (e) { toast(`지우지 못했어요 (${e?.code || e?.message || 'error'})`); } finally { erasing = false; }
-      }
-      break;
+    case 'erase-all': await eraseAll(); break;
     case 'sync': runSync(true); break;
     case 'update': el.disabled = true; el.textContent = '바꾸는 중…'; applyUpdate(); break;
     default: break;
   }
 });
+
+/* ---------- 계정 ---------- */
+function openAccountSheet() {
+  $overlay.innerHTML = `<div class="overlay-scrim" data-action="scrim"><div class="sheet" role="dialog" aria-modal="true" aria-label="계정"><div class="grabber"></div><div class="sh-title">계정</div>
+    <div class="t-footnote acc-mail">${esc(state.user.email)}</div>
+    <button class="btn btn-bordered btn-block" data-action="logout">로그아웃</button>
+    <div class="acc-erase"><button class="btn btn-filled btn-destructive btn-block" data-action="erase-all">모두 지우기</button>
+    <div class="t-footnote">서버와 이 폰의 쿠폰과 사진을 모두 지우고 로그아웃해요. 되돌릴 수 없어요.</div></div>
+    <button class="btn btn-plain btn-block mt" data-action="viewer-close">닫기</button></div></div>`;
+}
+async function wipePhone() {
+  await clearLocalData();
+  await loadSettings();
+  state.coupons = []; state.pending = 0; state.imagesPending = 0;
+  urlCache.clear(); barcodeCache.clear();
+}
+// 서버를 끝까지 지운 것을 확인한 다음에만 이 폰을 지운다. 중간에 실패하거나 앱이 꺼지면
+// 폰의 쿠폰이 그대로 남고, 못 올린 것으로 표시돼 있어서 다음 동기화 때 서버에 다시 올라간다.
+async function eraseAll() {
+  if (erasing) return;
+  if (!(await phraseDialog({
+    title: '쿠폰을 모두 지울까요?',
+    message: ['서버와 이 폰에 있는 쿠폰과 사진이 모두 지워지고 로그아웃돼요. 지우면 되돌릴 수 없어요.', '같은 계정을 쓰는 다른 폰이 있으면 그 폰의 쿠폰은 남고, 서버에 다시 올라갈 수 있어요.'],
+    phrase: ERASE_PHRASE, ok: '모두 지우기',
+  }))) return;
+  if (!navigator.onLine) { noticeDialog({ title: '인터넷에 연결돼 있지 않아요', message: '서버의 쿠폰까지 지우려면 인터넷이 필요해요. 아직 아무것도 지우지 않았어요.' }); return; }
+  showBusy('모두 지우는 중…');
+  erasing = true;
+  clearTimeout(syncTimer);
+  try {
+    await markAllUnsent(); // 돌고 있던 동기화도 멈춘다
+    while (state.syncing) await new Promise((r) => { setTimeout(r, 100); });
+    await stopMovingPhotos();
+    await tidying;
+    await fb.deleteAllUserData(state.user.uid);
+    if (state.settings.notifOn) await turnOffPush();
+    await wipePhone();
+  } catch (e) {
+    console.warn('erase failed', e);
+    erasing = false;
+    await reload();
+    render();
+    noticeDialog({ title: '다 지우지 못했어요', message: `서버를 지우다가 멈췄어요 (${e?.code || e?.message || 'error'}). 이 폰의 쿠폰은 그대로 있어요. 인터넷을 확인하고 다시 해 주세요.` });
+    return;
+  }
+  const authGone = await fb.deleteAuthUser();
+  await fb.logout().catch((e) => console.warn('logout', e));
+  erasing = false;
+  noticeDialog({ title: '모두 지웠어요', message: `서버와 이 폰의 쿠폰과 사진을 지우고 로그아웃했어요.${authGone ? '' : ' 구글 계정으로 로그인했던 기록은 서버에 남아 있어요.'}` });
+}
 
 async function doLogin() {
   state.loginError = '';
