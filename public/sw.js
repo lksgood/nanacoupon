@@ -20,9 +20,10 @@ self.addEventListener('fetch', (event) => {
   if (url.pathname.includes('/__/')) return; // Firebase 로그인 보조 경로
 
   if (req.mode === 'navigate') {
-    // 화면은 네트워크 우선, 안 되면 저장해 둔 것
+    // 화면은 네트워크 우선, 안 되면 저장해 둔 것.
+    // GitHub Pages가 화면 파일을 10분 동안 다시 묻지 않게 해서, 그냥 받으면 배포 직후에 옛 버전이 열린다. 매번 새로 확인한다
     event.respondWith(
-      fetch(req).then((res) => {
+      fetch(req, { cache: 'no-cache' }).then((res) => {
         const copy = res.clone();
         caches.open(CACHE).then((c) => c.put(req, copy));
         return res;
