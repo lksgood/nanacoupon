@@ -2,7 +2,8 @@
 
 가족용 기프티콘 보관 PWA. iPhone 홈 화면 앱 기준이에요.
 
-- 호스팅: GitHub Pages (`main`에 합치면 Actions가 빌드·배포)
+- 주소: https://nanacoupon.web.app
+- 호스팅: Firebase Hosting (`main`에 합치면 Actions가 빌드·배포). 옛 주소(GitHub Pages)에는 이사 안내만 띄워요
 - 서버: Firebase (Auth 구글 로그인, Firestore, Storage). 가족 이메일 허용 목록으로 제한
 - 쿠폰은 먼저 기기(IndexedDB)에 저장하고, 로그인하면 자동 동기화
 - 바코드는 zxing-wasm으로 읽어요
