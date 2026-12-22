@@ -1,5 +1,17 @@
 import { describe, it, expect } from 'vitest';
-import { splitChunks, joinChunks, CHUNK_BYTES } from '../src/lib/chunks.js';
+import { joinChunks } from '../src/lib/chunks.js';
+
+// v0.8까지 앱이 쓰던 나누기(그때 올린 조각과 같은 모양을 만들어 본다)
+const CHUNK_BYTES = 700 * 1024;
+
+function splitChunks(bytes, size = CHUNK_BYTES) {
+  if (!(bytes instanceof Uint8Array)) throw new TypeError('Uint8Array가 필요해요');
+  if (size < 1) throw new RangeError('조각 크기가 잘못됐어요');
+  const out = [];
+  for (let off = 0; off < bytes.length; off += size) out.push(bytes.subarray(off, off + size));
+  return out.length ? out : [new Uint8Array(0)];
+}
+
 
 const bytes = (n) => Uint8Array.from({ length: n }, (_, i) => i % 251);
 const toRows = (parts) => parts.map((data, i) => ({ i, n: parts.length, data }));
