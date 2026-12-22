@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { daysLeft, urgency, formatDday, isValidDateStr, trashDaysLeft, isTrashDue, parseLooseDate, formatDate, formatExpiry, formatDay, DAY_MS, hourLabel } from '../src/lib/dates.js';
+import { daysLeft, urgency, formatDday, isValidDateStr, trashDueText, isTrashDue, parseLooseDate, formatDate, formatExpiry, formatDay, DAY_MS, hourLabel } from '../src/lib/dates.js';
 
 const at = (y, m, d, h = 12, mi = 0) => new Date(y, m - 1, d, h, mi);
 
@@ -72,11 +72,17 @@ describe('휴지통 30일', () => {
     expect(isTrashDue(t0, t0 + 30 * DAY_MS)).toBe(true);
     expect(isTrashDue(t0, t0 + 45 * DAY_MS)).toBe(true);
   });
-  it('남은 일수는 올림, 0 아래로 안 내려감', () => {
-    expect(trashDaysLeft(t0, t0)).toBe(30);
-    expect(trashDaysLeft(t0, t0 + 1)).toBe(30);
-    expect(trashDaysLeft(t0, t0 + 29 * DAY_MS + 1)).toBe(1);
-    expect(trashDaysLeft(t0, t0 + 99 * DAY_MS)).toBe(0);
+  it('완전히 지워지는 날과 남은 날이 서로 맞는다', () => {
+    const at = new Date(2026, 11, 22, 21, 54).getTime();
+    const on = (...d) => trashDueText(at, new Date(...d));
+    expect(on(2026, 11, 22, 21, 54)).toEqual({ day: '2027.01.21 (목)', left: '30일 남음' });
+    expect(on(2026, 11, 23, 0, 0).left).toBe('29일 남음');
+    expect(on(2027, 0, 20, 23, 59).left).toBe('1일 남음');
+    expect(on(2027, 0, 21, 9, 0).left).toBe('오늘 지워져요');
+    expect(on(2027, 0, 25, 9, 0).left).toBe('오늘 지워져요'); // 아직 정리 전인 쿠폰
+  });
+  it('보낸 시각이 없으면 보여 주지 않는다', () => {
+    for (const v of [null, undefined, NaN, 0]) expect(trashDueText(v)).toBeNull();
   });
 });
 
