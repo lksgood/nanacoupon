@@ -17,6 +17,8 @@ const cfg = {
   appId: env.VITE_FIREBASE_APP_ID || '1:719457982616:web:961dcc61a94cc5f5d198ed',
 };
 
+export const storageBucket = cfg.storageBucket;
+
 // 설정 값(API 키 등)이 빠져 있으면 로그인 없이 이 기기에만 저장하는 모드로 동작한다.
 export const firebaseConfigured = !!(cfg.apiKey && cfg.appId);
 

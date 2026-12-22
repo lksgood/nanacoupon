@@ -55,6 +55,8 @@ jobs:
         run: |
           [ -n "$SA" ] || { echo "::error::FIREBASE_SERVICE_ACCOUNT Secret이 없어요"; exit 1; }
           echo "$SA" > "$RUNNER_TEMP/sa.json"
+          # 새 앱이 찾을 글자 읽기 파일을 앱보다 먼저 올린다(이미 있으면 건너뜀)
+          GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/sa.json" node scripts/upload-ocr.mjs
           GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/sa.json" npx --yes firebase-tools@14.27.0 deploy --only hosting --project nanacoupon --non-interactive
           rm -f "$RUNNER_TEMP/sa.json"
 

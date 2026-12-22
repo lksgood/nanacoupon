@@ -1,6 +1,7 @@
 // 나나쿠폰 서비스 워커: 앱 파일을 저장해 두고 오프라인에서도 열리게 한다.
 // 구글 로그인·Firebase 요청은 건드리지 않는다(같은 출처 GET만 처리).
 const CACHE = 'nanacoupon-v1';
+const KEEP = [CACHE, 'nanacoupon-ocr']; // 글자 읽기 파일(src/lib/ocrFiles.js)은 새 버전이 나와도 다시 받지 않게 남긴다
 
 self.addEventListener('install', () => {
   // 새 버전은 기다렸다가 앱을 다시 열 때 적용한다(skipWaiting 안 함)
@@ -13,7 +14,7 @@ self.addEventListener('message', (event) => {
 
 self.addEventListener('activate', (event) => {
   event.waitUntil(
-    caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim()),
+    caches.keys().then((keys) => Promise.all(keys.filter((k) => !KEEP.includes(k)).map((k) => caches.delete(k)))).then(() => self.clients.claim()),
   );
 });
 

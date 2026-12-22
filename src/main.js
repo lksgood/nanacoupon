@@ -21,6 +21,7 @@ import { DETAIL_BLOCKS, barcodeIndex, afterFor } from './lib/detailLayout.js';
 import { attachBarcodeDrag } from './lib/barcodeDrag.js';
 import { recognizeText } from './lib/ocr.js';
 import { parseCoupon } from './lib/ocrParse.js';
+import { ocrRunningText, ocrFailedText } from './lib/ocrNote.js';
 import { autoCategory } from './lib/shops.js';
 import { decideOwner } from './lib/account.js';
 import { refreshAdmin, rememberedAdmin } from './lib/admin.js';
@@ -986,11 +987,18 @@ async function processFiles(files) {
   runOcr(drafts);
 }
 // 사진 글자를 읽어 비어 있는 칸만 채운다. 사용자가 이미 적은 값은 건드리지 않는다.
+let ocrStatus = null; // 지금 읽는 단계(ocr.js의 onStatus)
+function showOcrStatus(s) {
+  ocrStatus = s;
+  // 글자를 적는 중일 수 있어서 화면을 다시 그리지 않고 안내 글만 바꾼다
+  const el = document.getElementById('ocr-running');
+  if (el) el.textContent = ocrRunningText(s);
+}
 async function runOcr(drafts) {
   for (const d of drafts) {
     if (!d.imageBlob) continue;
     try {
-      const text = await recognizeText(d.imageBlob);
+      const text = await recognizeText(d.imageBlob, { onStatus: showOcrStatus });
       const r = parseCoupon(text);
       if (state.view?.draft === d) Object.assign(d, readForm()); // 입력하던 글자를 먼저 챙긴다
       d.ocrFilled = [];
@@ -1003,14 +1011,15 @@ async function runOcr(drafts) {
     } catch (e) {
       console.warn('ocr failed', e);
       d.ocr = 'failed';
+      d.ocrWhy = e?.code === 'download' || ocrStatus?.step === 'download' ? 'download' : '';
     }
     if (state.view?.type === 'form' && state.view.draft === d) render();
   }
 }
 function ocrNote(d) {
-  if (d.ocr === 'running') return `<div class="card ocrnote"><div class="spinner" style="width:20px;height:20px;border-width:3px" role="status"></div><div class="t-footnote" style="color:var(--ink)">사진에서 글자를 읽는 중이에요. 그동안 직접 적어도 돼요. 처음 한 번은 약 12MB를 내려받아서 더 걸려요. 사진은 이 폰 안에서만 읽어요.</div></div>`;
+  if (d.ocr === 'running') return `<div class="card ocrnote"><div class="spinner" style="flex:none;width:20px;height:20px;border-width:3px" role="status"></div><div class="t-footnote" id="ocr-running" style="color:var(--ink)">${ocrRunningText(ocrStatus)}</div></div>`;
   if (d.ocr === 'done') return d.ocrFilled?.length ? `<div class="card ocrnote" style="background:var(--box-mint)"><div class="t-footnote" style="color:var(--ink)">사진에서 읽어 넣었어요. 틀린 곳이 없는지 확인해 주세요.</div></div>` : `<div class="card ocrnote"><div class="t-footnote" style="color:var(--ink)">사진에서 읽은 글자로는 채울 칸을 못 찾았어요. 직접 적어 주세요.</div></div>`;
-  if (d.ocr === 'failed') return `<div class="card ocrnote"><div class="t-footnote" style="color:var(--ink)">글자를 읽지 못했어요. 인터넷이 필요한 첫 준비가 안 됐을 수 있어요. 직접 적어 주세요.</div></div>`;
+  if (d.ocr === 'failed') return `<div class="card ocrnote"><div class="t-footnote" style="color:var(--ink)">${ocrFailedText(d.ocrWhy)}</div></div>`;
   return '';
 }
 async function buildDraft(file) {

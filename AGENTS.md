@@ -19,7 +19,7 @@ GPT·Codex·Claude와 사람이 작업 전에 읽는 공통 안내예요. 문서
 
 - 앱: Vite + 바닐라 JS(프레임워크 없음), 화면은 `src/main.js`에서 문자열로 그려요. 스타일은 `src/tokens.css`(디자인 시스템)와 `src/app.css`. 글자 크기는 `--fs-*`, 누르는 곳은 `--target-min`(44px) 이상만 써요(`test/typography.test.js`가 확인). 페이지는 스크롤하지 않고 `.screen` 칸만 스크롤해요. 늘 보여야 하는 위쪽 줄과 저장 버튼은 `.screen` 밖(`.topbar`, `.savebar`)에 그려요. `position:fixed`와 `window.scrollTo`는 쓰지 않아요(`src/lib/appShell.js`)
 - 기기 저장: Dexie(IndexedDB). 기기가 항상 먼저고, 로그인하면 서버에 백업(평소에는 서버를 읽지 않음)
-- 바코드: zxing-wasm, 사진 글자 읽기: tesseract.js(첫 사용 때 약 12MB 내려받음)
+- 바코드: zxing-wasm, 사진 글자 읽기: tesseract.js. 파일(약 3MB)은 Storage에서 한 번 받아 폰에 저장(`src/lib/ocrFiles.js`)
 - 서버: Firebase(프로젝트 `nanacoupon`). Auth 구글 로그인, Firestore(서울, 쿠폰 정보), Storage(US-WEST1, 사진), 만료 알림용 Cloud Functions와 웹 푸시(FCM)
 - 호스팅: Firebase Hosting, 배포는 GitHub Actions
 - 테스트: vitest(`test/`)
@@ -45,6 +45,7 @@ GPT·Codex·Claude와 사람이 작업 전에 읽는 공통 안내예요. 문서
 - `users/{uid}/meta/bundle`: 쿠폰 정보 전체를 압축한 백업 묶음(`src/lib/bundle.js`). 30일 점검 때 새로 만들어요. 삭제 기록을 지우는 코드는 묶음을 먼저 새로 만들어야 해요
 - `erased/{uid}`: '모두 지우기'를 한 시각(`at`). 다른 폰이 서버에 올리기 전에 읽고, 자기가 기억한 값(`eraseSeen`)과 다르면 폰을 비우고 로그아웃해요. 서버에 올리는 코드를 새로 만들면 먼저 `leaveIfErased`를 거치게 해요
 - Storage `users/{uid}/images/{imageId}`, `users/{uid}/thumbs/{imageId}`(상품 그림을 다시 고르면 `{imageId}.r번호`): 쿠폰 사진. 버킷 CORS에 앱 주소가 있어야 앱이 받을 수 있어요([결정사항](docs/결정사항.md))
+- Storage `public/ocr/{해시}/{파일}`: 글자 읽기 파일. 누구나 받을 수 있는 공개 폴더라 개인 파일을 두지 않아요. 목록은 `scripts/ocr-files.mjs`에 있고 배포 때 `scripts/upload-ocr.mjs`가 없는 것만 올려요. 라이브러리 버전을 올리면 주소가 저절로 바뀌고, 폰은 바뀐 파일만 다시 받아요
 - `users/{uid}/imgdata/…`: v0.8까지 쓰던 사진 조각. 쓰지 않아요. 앱이 모든 사진이 Storage에 있는 것을 확인한 뒤 계정마다 한 번 비워요(`src/lib/photoStore.js`의 `sweepOldPhotos`)
 - `users/{uid}/devices/{token}`: 기기별 푸시 토큰, 알림 시각(`hour` 기기 시각, `kstHour` 서울 시각), 임박 기준
 - Cloud Functions `functions/`: 매시 정각 `expiryPush`가 만료 임박·당일 쿠폰을 푸시하고(규칙은 `functions/notify.js`), 이어서 사용량(`usage-core.js`)과 하루 한 번 청구 금액(`billing-core.js`)을 모음. 예약은 이것 하나만 둠(무료 3개)
