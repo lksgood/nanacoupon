@@ -1,5 +1,5 @@
 // 글자 읽기(OCR) 파일을 받아 이 폰에 저장해 둔다. 저장해 둔 것이 있으면 네트워크를 쓰지 않는다.
-// 사진 저장소(Storage)에서 받고, 안 되면 공개 CDN(jsDelivr)에서 받는다. 어디서 받았든 해시가 맞아야 쓴다.
+// 무료 공개 서버(jsDelivr)에서 받고, 안 되면 우리 사진 저장소(Storage)에서 받는다. 어디서 받았든 해시가 맞아야 쓴다.
 export const OCR_CACHE = 'nanacoupon-ocr'; // public/sw.js가 옛 저장본을 지울 때 이 이름은 남긴다
 const STALL_MS = 15000; // 이만큼 아무것도 안 오면 다음 곳에서 받는다
 
@@ -35,8 +35,8 @@ async function download(url, { get, onBytes, stallMs }) {
 
 async function fetchFile(f, { bucket, onRatio, ...rest }) {
   const sources = [
-    { url: storageUrl(bucket, f.path), size: f.size, unzip: f.gzip },
     { url: f.cdn, size: f.rawSize, unzip: false },
+    { url: storageUrl(bucket, f.path), size: f.size, unzip: f.gzip },
   ];
   let last;
   for (const s of sources) {

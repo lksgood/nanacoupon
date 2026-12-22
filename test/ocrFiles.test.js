@@ -46,13 +46,13 @@ describe('글자 읽기 파일 받기', () => {
   let store;
   beforeEach(() => { store = memCaches(); vi.spyOn(console, 'warn').mockImplementation(() => {}); });
 
-  it('처음에는 저장소에서 받아 저장하고, 다음부터는 네트워크를 쓰지 않는다', async () => {
+  it('처음에는 CDN에서 받아 저장하고, 다음부터는 네트워크를 쓰지 않는다', async () => {
     const get = server();
     const seen = [];
     const a = await loadOcrFiles(files, { bucket, get, store, onProgress: (n, t) => seen.push([n, t]) });
     expect(a).toMatchObject({ downloaded: true, saved: true });
     expect(a.buffers.map(text)).toEqual([engine.raw.toString(), 'korean data']);
-    expect(get.mock.calls.every(([u]) => u.startsWith('https://firebasestorage'))).toBe(true);
+    expect(get.mock.calls.every(([u]) => u.startsWith('https://cdn/'))).toBe(true);
     const total = engine.size + kor.size;
     expect(seen[0]).toEqual([0, total]);
     expect(seen.at(-1)).toEqual([total, total]);
@@ -85,15 +85,15 @@ describe('글자 읽기 파일 받기', () => {
     expect(text(r.buffers[1])).toBe('korean data');
   });
 
-  it.each([403, 'offline', 'wrong'])('저장소가 안 되면(%s) CDN에서 받는다', async (mode) => {
-    const r = await loadOcrFiles(files, { bucket, get: server({ storage: mode }), store });
+  it.each([403, 'offline', 'wrong'])('CDN이 안 되면(%s) 저장소에서 받는다', async (mode) => {
+    const r = await loadOcrFiles(files, { bucket, get: server({ cdn: mode }), store });
     expect(r.buffers.map(text)).toEqual([engine.raw.toString(), 'korean data']);
     expect(store.m.size).toBe(2);
   });
 
-  it('저장소가 멈춰 있으면 기다리다 CDN으로 넘어간다', async () => {
+  it('CDN이 멈춰 있으면 기다리다 저장소로 넘어간다', async () => {
     const ok = server();
-    const get = (url, o) => (url.startsWith('https://firebasestorage')
+    const get = (url, o) => (url.startsWith('https://cdn/')
       ? new Promise((_, rej) => o.signal.addEventListener('abort', () => rej(new Error('abort')))) : ok(url, o));
     const r = await loadOcrFiles(files, { bucket, get, store, stallMs: 20 });
     expect(text(r.buffers[1])).toBe('korean data');

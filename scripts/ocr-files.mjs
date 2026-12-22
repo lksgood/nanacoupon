@@ -1,4 +1,4 @@
-// 사진 글자 읽기(OCR)에 쓰는 파일 목록. 사진 저장소(Storage)의 public/ocr/{해시}/{이름}에 올려 두고 앱이 받아 간다.
+// 사진 글자 읽기(OCR)에 쓰는 파일 목록. 앱은 jsDelivr에서 받고, 안 되면 사진 저장소(Storage)의 public/ocr/{해시}/{이름}에서 받는다.
 // 경로에 내용 해시가 들어가서 파일이 바뀌면 주소도 바뀌고, 그대로면 폰이 다시 받지 않는다.
 // vite.config.js(앱에 목록 넣기)와 scripts/upload-ocr.mjs(배포 때 올리기)가 같이 쓴다.
 import { createHash } from 'node:crypto';

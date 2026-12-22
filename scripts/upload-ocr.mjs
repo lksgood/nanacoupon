@@ -1,4 +1,4 @@
-// 배포할 때 앱보다 먼저 글자 읽기 파일을 사진 저장소에 올린다. 같은 내용이 이미 있으면 건너뛴다.
+// 배포할 때 앱보다 먼저 글자 읽기 파일의 예비를 사진 저장소에 올린다. 같은 내용이 이미 있으면 건너뛴다.
 // GOOGLE_APPLICATION_CREDENTIALS(서비스 계정 키 파일)가 필요하다. 쿠폰 사진(users/)은 건드리지 않는다.
 import { createSign } from 'node:crypto';
 import { readFileSync } from 'node:fs';
