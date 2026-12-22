@@ -28,6 +28,7 @@ import { initBarcode, detectBarcode, groupDigits, canStretchBarcode } from './li
 import { shrinkImage, decode, toImageData, cropSquare, cropBarcode, sha256Hex, MAX_BYTES } from './lib/image.js';
 import * as fb from './lib/firebase.js';
 import { releases } from './lib/releaseNotes.js';
+import { NEW_HOME, isOldHome } from './lib/newHome.js';
 import { findUpdate, applyUpdate, CHECK_EVERY_MS } from './lib/appUpdate.js';
 import { syncNow, needsSync, pendingCount, lastSyncAt } from './lib/syncRunner.js';
 import { tidyServer } from './lib/tombstones.js';
@@ -41,6 +42,7 @@ const $overlay = document.getElementById('overlay');
 const $toast = document.getElementById('toast');
 
 const state = {
+  moved: isOldHome(location.hostname), // 옛 주소면 열 때마다 이사 안내부터 보여 준다
   tab: 'home',
   view: null, // { type:'detail', id } | { type:'form', draft, queue, index }
   query: '',
@@ -699,10 +701,20 @@ function updateBarHtml() {
   if (!state.update) return '';
   return `<div class="update-bar" role="status"><span>새 버전(v${esc(state.update)})이 나왔어요</span><button class="btn btn-sm btn-filled" data-action="update">업데이트</button></div>`;
 }
+function movedHtml() {
+  return `<img class="logo" src="./icons/icon-192.png" alt="">
+    <div class="t-title1">앱 주소가 바뀌었어요</div>
+    <div class="t-body">새 주소를 Safari로 열어 홈 화면에 추가하고, 같은 구글 계정으로 로그인하면 쿠폰이 돌아와요.</div>
+    <a class="btn btn-prominent btn-lg" href="${NEW_HOME}" target="_blank" rel="noopener">새 주소 열기</a>
+    <button class="btn btn-bordered" data-action="copy-home">새 주소 복사</button>
+    <button class="btn btn-plain" data-action="stay">여기서 계속 보기</button>
+    <div class="t-footnote">새 앱에서 쿠폰을 확인한 뒤 이 앱의 아이콘을 지워 주세요. '모두 지우기'는 누르지 마세요. 새 앱의 쿠폰까지 지워져요.</div>`;
+}
 async function render() {
   if (sorting) return; // 끄는 동안은 화면을 갈아끼우지 않는다. 놓으면 다시 그린다
   if (composing) { renderAfterCompose = true; return; } // 한글을 조합하는 동안은 화면을 갈아끼우지 않는다
   const seq = ++renderSeq;
+  if (state.moved) return centerScreen(movedHtml());
   if (state.gate === 'loading') return centerScreen('<div class="spinner" role="status" aria-label="불러오는 중"></div>');
   if (state.gate === 'login') {
     return centerScreen(`<img class="logo" src="./icons/icon-192.png" alt="">
@@ -1319,6 +1331,10 @@ document.addEventListener('click', async (e) => {
       if (n !== null) await setThreshold(n);
       break;
     }
+    case 'stay': state.moved = false; render(); break;
+    case 'copy-home':
+      try { await navigator.clipboard.writeText(NEW_HOME); toast('새 주소를 복사했어요'); } catch { toast(`복사하지 못했어요. ${NEW_HOME} 을 직접 적어 주세요`); }
+      break;
     case 'login': doLogin(); break;
     case 'account': openAccountSheet(); break;
     case 'logout':
