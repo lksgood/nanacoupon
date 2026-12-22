@@ -1,5 +1,5 @@
 import { db } from './db.js';
-import { daysLeft, isTrashDue } from './dates.js';
+import { daysLeft, isTrashDue, urgency } from './dates.js';
 import { pictureFields } from './categories.js';
 
 export const BOX_COLORS = ['orange', 'sky', 'lemon', 'mint', 'pink'];
@@ -19,6 +19,11 @@ export function boxColorFor(id) {
   let h = 0;
   for (let i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) >>> 0;
   return BOX_COLORS[h % BOX_COLORS.length];
+}
+
+// 쿠폰 상자의 색 클래스. 기간이 지난 쿠폰은 제 색 대신 회색이고, is-past가 상품 그림도 회색으로 만든다
+export function boxClassFor(c, now = new Date()) {
+  return urgency(daysLeft(c.expiryDate, now)) === 'expired' ? 'box-gray is-past' : `box-${boxColorFor(c.id)}`;
 }
 
 // 만료 임박순, 같으면 최근 등록순, 만료일 없으면 뒤

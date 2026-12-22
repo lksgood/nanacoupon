@@ -22,6 +22,9 @@ describe('글자 크기와 색', () => {
     const small = [...css.matchAll(/font(?:-size)?:(?:400 )?(\d+)px/g)].map((m) => Number(m[1])).filter((n) => n < 22);
     expect(small).toEqual([]);
   });
+  it('기간이 지난 쿠폰의 회색 상자에서도 글자가 잘 보인다', () => {
+    expect(contrast(color('ink'), color('box-gray'))).toBeGreaterThan(10);
+  });
   it('보조 글자와 예시 글자도 흰 칸과 배경에서 잘 보인다', () => {
     ['FFFFFF', color('bg').slice(1)].forEach((bg) => {
       ['label-secondary', 'label-tertiary'].forEach((n) => expect(contrast(color(n), `#${bg}`)).toBeGreaterThan(10));

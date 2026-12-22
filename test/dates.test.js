@@ -35,7 +35,7 @@ describe('urgency / 표시', () => {
   it('D-day 문구', () => {
     expect(formatDday(0)).toBe('D-day');
     expect(formatDday(12)).toBe('D-12');
-    expect(formatDday(-3)).toBe('지남');
+    expect(formatDday(-3)).toBe('기간 지남');
     expect(formatDday(null)).toBe('');
   });
   it('유효기간 문구와 없음', () => {

@@ -3,7 +3,7 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import { db } from '../src/lib/db.js';
 import {
   createCoupon, updateCoupon, trashCoupon, restoreCoupon, purgeCoupon, purgeExpiredTrash,
-  listCoupons, compareByExpiry, matchesQuery, isExpiring, boxColorFor, uuid, BOX_COLORS, parseThreshold,
+  listCoupons, compareByExpiry, matchesQuery, isExpiring, boxColorFor, boxClassFor, uuid, BOX_COLORS, parseThreshold,
 } from '../src/lib/coupons.js';
 import { DAY_MS } from '../src/lib/dates.js';
 
@@ -39,6 +39,13 @@ describe('등록', () => {
     const id = uuid();
     expect(boxColorFor(id)).toBe(boxColorFor(id));
     expect(BOX_COLORS).toContain(boxColorFor(id));
+  });
+  it('기간이 지난 쿠폰만 회색 상자, 만료 당일과 기한 없는 쿠폰은 제 색', () => {
+    const now = new Date(2026, 11, 23, 23, 59);
+    const box = (expiryDate) => boxClassFor({ id: 'a', expiryDate }, now);
+    const own = `box-${boxColorFor('a')}`;
+    expect(box('2026-12-22')).toBe('box-gray is-past');
+    ['2026-12-23', '2026-12-24', '', undefined, '2026-13-01'].forEach((d) => expect(box(d)).toBe(own));
   });
 });
 

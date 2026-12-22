@@ -154,6 +154,8 @@ input[type=date]{min-height:30px;font:400 var(--fs-body) var(--font-body)}
 .couponbox .txt{display:flex;flex-direction:column;gap:3px}
 .couponbox .brand{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .couponbox .brand:empty{display:none}
+/* '기간 지남'은 두 줄로 해서 상품 이름 자리를 줄이지 않는다 */
+.couponbox .dday.is-expired{width:min-content;white-space:normal;text-align:center;line-height:1.15}
 /* 즐겨찾기 표시. 글자 자리를 줄이지 않게 그림 모서리에 얹는다. 색과 별은 상세의 켜진 즐겨찾기 버튼에 맞추고, 작아도 보이게 별을 채운다 */
 .couponbox .thumbwrap{position:relative;flex:none}
 .couponbox .favmark{--icon-size:19px;position:absolute;top:-9px;left:-7px;display:grid;place-items:center;width:27px;height:27px;border:var(--stroke) solid var(--ink);border-radius:50%;background:var(--box-lemon);color:var(--ink)}
@@ -217,6 +219,9 @@ input[type=date]{min-height:30px;font:400 var(--fs-body) var(--font-body)}
 .favcard .brand:empty{display:none}
 .favcard .brand,.favcard .date{font:400 var(--fs-cap)/1.35 var(--font-body)}
 .favcard .name{font:400 var(--fs-lead)/1.25 var(--font-display)}
+
+/* 기간이 지난 쿠폰: 그림만 회색으로. 글자, 즐겨찾기 별, 바코드, 원본 사진은 그대로 둔다 */
+.is-past :is(.thumb,.pic,.prod) :is(img,.caticon),.is-past .catline .caticon{filter:grayscale(1)}
 
 /* 만료 임박 티켓: 상자 모양인 즐겨찾기·전체와 구분되게 절취선과 큰 남은 날을 쓴다 */
 .ticket{display:flex;width:100%;border:0;background:none;text-align:left;cursor:pointer;color:var(--ink);filter:drop-shadow(3px 3px 0 var(--ink))}
