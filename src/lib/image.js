@@ -34,6 +34,17 @@ export function toImageData(bitmap) {
   return { imageData: ctx.getImageData(0, 0, w, h), scale };
 }
 
+// 사진의 한 부분을 원래 크기 그대로 픽셀로 꺼낸다
+export async function cropPixels(blob, { left, top, width, height }) {
+  const bmp = await decode(blob);
+  const w = Math.min(width, bmp.width - left);
+  const h = Math.min(height, bmp.height - top);
+  const ctx = canvasFor(w, h).getContext('2d', { willReadFrequently: true });
+  ctx.drawImage(bmp, left, top, w, h, 0, 0, w, h);
+  bmp.close?.();
+  return ctx.getImageData(0, 0, w, h);
+}
+
 // 정사각 영역을 잘라 192px 썸네일로 만든다.
 export async function cropSquare(source, region, out = 192) {
   const bmp = source instanceof Blob ? await createImageBitmap(source) : source;
