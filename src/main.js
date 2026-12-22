@@ -12,7 +12,7 @@ import {
   boxColorFor, compareByExpiry, matchesQuery, isExpiring, parseThreshold, THRESHOLD_MIN, THRESHOLD_MAX, createCoupon, updateCoupon,
   trashCoupon, restoreCoupon, purgeCoupon, purgeExpiredTrash, listCoupons,
 } from './lib/coupons.js';
-import { daysLeft, urgency, formatDday, formatExpiry, formatShort, formatMonthDay, hourLabel, trashDaysLeft, isValidDateStr, parseLooseDate } from './lib/dates.js';
+import { daysLeft, urgency, formatDday, formatExpiry, formatDay, hourLabel, trashDaysLeft, isValidDateStr, parseLooseDate } from './lib/dates.js';
 import { CATEGORIES, categoryOf, categoryIcon, pictureFields, showsIcon, usedCategories } from './lib/categories.js';
 import { normalizeOrder, moveSection } from './lib/homeOrder.js';
 import { attachSectionDrag } from './lib/sectionDrag.js';
@@ -179,7 +179,6 @@ async function loadSettings() {
   s.lockSalt = await getSetting('lockSalt', '');
   s.lockLen = await getSetting('lockLen', 0); // PIN 자릿수. 0이면 모름(자릿수를 저장하기 전에 정한 PIN)
   s.lockDelay = await getSetting('lockDelay', 60); // 초
-  s.ocrOn = await getSetting('ocrOn', true);
   s.notifOn = await getSetting('notifOn', false);
   s.notifHour = await getSetting('notifHour', 9);
   s.pushToken = await getSetting('pushToken', '');
@@ -386,15 +385,16 @@ function thumbImg(c, cls = '') {
 }
 
 /* ---------- 화면: 홈 ---------- */
-function giftboxHtml(c) {
-  return `<button class="giftbox box-${boxColorFor(c.id)}" data-action="open" data-id="${esc(c.id)}" aria-label="${esc(c.productName)}">
-    <div class="lid"></div><div class="body">${thumbImg(c, 'thumbimg')}${ddayPill(c)}</div>
-    <div class="name">${esc(c.productName)}</div><div class="brand">${esc(c.issuer)}</div></button>`;
+// 즐겨찾기 사진 카드: 위는 큰 상품 사진, 아래 색 칸에 글자
+function favCardHtml(c) {
+  return `<button class="favcard box-${boxColorFor(c.id)}" data-action="open" data-id="${esc(c.id)}" aria-label="${esc([c.issuer, c.productName, formatExpiry(c.expiryDate), couponMeta(c).label].filter(Boolean).join(', '))}">
+    <span class="pic">${thumbImg(c)}${ddayPill(c)}</span>
+    <span class="txt"><span class="brand">${esc(c.issuer)}</span><span class="name">${esc(c.productName)}</span><span class="date">${esc(formatExpiry(c.expiryDate))}</span></span></button>`;
 }
 function couponBoxHtml(c) {
   return `<button class="couponbox box-${boxColorFor(c.id)}" data-action="open" data-id="${esc(c.id)}">
     <div class="thumb">${thumbImg(c)}</div>
-    <div class="txt"><div class="brand">${esc(c.issuer)}</div><div class="name">${esc(c.productName)}</div><div class="date">${c.expiryDate ? esc(formatExpiry(c.expiryDate)) : '기한 없음'}</div></div>
+    <div class="txt"><div class="brand">${esc(c.issuer)}</div><div class="name">${esc(c.productName)}</div><div class="date">${esc(formatExpiry(c.expiryDate))}</div></div>
     ${ddayPill(c)}</button>`;
 }
 // 만료 임박 티켓: 왼쪽에 남은 날을 크게. 3일 이하는 빨강, 그 뒤는 노랑
@@ -403,7 +403,7 @@ function ticketHtml(c) {
   return `<button class="ticket ${u === 'urgent' ? 'is-urgent' : ''}" data-action="open" data-id="${esc(c.id)}">
     <span class="stub">${d === 0 ? '<b>오늘</b>끝나요' : `<b>${d}일</b>남았어요`}</span>
     <span class="main"><span class="pic${showsIcon(c) ? ` is-icon box-${boxColorFor(c.id)}` : ''}">${thumbImg(c)}</span>
-      <span class="txt"><span class="brand">${esc(c.issuer)}</span><span class="name">${esc(c.productName)}</span><span class="date">${esc(formatShort(c.expiryDate))}</span></span></span></button>`;
+      <span class="txt"><span class="brand">${esc(c.issuer)}</span><span class="name">${esc(c.productName)}</span><span class="date">${esc(formatExpiry(c.expiryDate))}</span></span></span></button>`;
 }
 function expiringHtml(items, next) {
   if (items.length) return `<div class="pad stack">${items.map(ticketHtml).join('')}</div>`;
@@ -445,7 +445,7 @@ function homeBodyHtml() {
   const keys = s.homeOrder.filter((k) => shown[k]);
   const cut = keys.at(-1) !== 'all' && !state.showAll && list.length > ALL_PREVIEW;
   const parts = {
-    fav: () => ({ aside: '만료 임박순', body: `<div class="scrollrow inset">${favs.map(giftboxHtml).join('')}</div>` }),
+    fav: () => ({ aside: '만료 임박순', body: `<div class="scrollrow inset">${favs.map(favCardHtml).join('')}</div>` }),
     exp: () => ({ aside: expiring.length ? `${expiring.length}개` : '', body: expiringHtml(expiring, active.find((c) => daysLeft(c.expiryDate) >= 0 && c.expiryDate)) }),
     all: () => ({ aside: `${list.length}개`, body: `<div class="pad"><div class="segmented" role="tablist"><button class="seg" role="tab" data-action="filter" data-f="all" aria-selected="${state.filter === 'all' && !cat}">전체</button><button class="seg" role="tab" data-action="filter" data-f="soon" aria-selected="${state.filter === 'soon'}">임박</button></div></div>${cats.length ? `
     <div class="catchips" role="group" aria-label="카테고리로 골라 보기">${cats.map((x) => `<button class="catchip" data-action="cat" data-k="${x.key}" aria-pressed="${x.key === cat}">${categoryIcon(x.key)}${x.label}</button>`).join('')}</div>` : ''}
@@ -459,7 +459,7 @@ function homeHtml() {
   const q = state.query;
   return `<div class="navbar is-large"><span class="nb-title">나나쿠폰</span></div>
     ${installBanner()}
-    <div class="pad"><label class="searchbar">${ico('search', 'ico--sm')}<input id="q" type="search" placeholder="쿠폰 이름, 가게 이름으로 찾기" aria-label="쿠폰 검색" value="${esc(q)}" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="search"><button class="btn btn-plain${q ? '' : ' hidden'}" id="q-clear" data-action="clear-q" aria-label="지우기" style="min-height:32px">${ico('close', 'ico--sm')}</button></label></div>
+    <div class="pad"><label class="searchbar">${ico('search', 'ico--sm')}<input id="q" type="search" placeholder="쿠폰 이름, 업체명으로 찾기" aria-label="쿠폰 검색" value="${esc(q)}" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="search"><button class="btn btn-plain${q ? '' : ' hidden'}" id="q-clear" data-action="clear-q" aria-label="지우기" style="min-height:32px">${ico('close', 'ico--sm')}</button></label></div>
     <div id="homebody">${homeBodyHtml()}</div>`;
 }
 function emptyHtml(searching, total, cat) {
@@ -473,10 +473,10 @@ function trashHtml() {
   const rows = state.coupons.filter((c) => c.status === 'trashed').sort((a, b) => b.trashedAt - a.trashedAt);
   const body = rows.length ? `<ul class="list is-inset">${rows.map((c) => {
     const used = c.trashReason === 'used';
-    const exp = isValidDateStr(c.expiryDate) ? `유효기간 ${formatShort(c.expiryDate).replace('까지', '')}` : '유효기간 없음';
+    const exp = isValidDateStr(c.expiryDate) ? `유효기간 <span class="nw">${formatExpiry(c.expiryDate).replace('까지', '')}</span>` : '유효기간 없음';
     return `<li class="row"><span style="min-width:0;flex:1"><span style="display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(c.productName)}</span>
-      <span class="sub"><span class="tbadge ${used ? 'is-used' : 'is-del'}">${ico(used ? 'check' : 'trash', 'ico--sm')}${used ? '사용 완료' : '삭제'}</span> ${formatMonthDay(c.trashedAt)}</span>
-      <span class="sub">${exp} · ${trashDaysLeft(c.trashedAt)}일 뒤 삭제</span></span>
+      <span class="sub"><span class="tbadge ${used ? 'is-used' : 'is-del'}">${ico(used ? 'check' : 'trash', 'ico--sm')}${used ? '사용 완료' : '삭제'}</span> <span class="nw">${formatDay(c.trashedAt)}</span></span>
+      <span class="sub">${exp} · <span class="nw">${trashDaysLeft(c.trashedAt)}일 뒤 삭제</span></span></span>
       <span class="trail"><button class="btn btn-sm btn-bordered" data-action="restore" data-id="${esc(c.id)}">되돌리기</button><button class="btn btn-icon btn-destructive" style="width:34px;min-width:34px;min-height:34px" data-action="purge" data-id="${esc(c.id)}" aria-label="바로 지우기">${ico('trash', 'ico--sm')}</button></span></li>`; }).join('')}</ul>
     <div class="section-footer">휴지통에 넣고 30일이 지나면 저절로 지워져요.</div>`
     : `<div class="empty">${ico('trash')}<div class="t-title3">휴지통이 비어 있어요</div><div class="t-footnote">사용 완료하거나 삭제한 쿠폰이 여기로 와요.</div></div>`;
@@ -549,12 +549,11 @@ function settingsHtml() {
       : `<li class="row clickable" data-action="login"><span>구글로 로그인</span><span class="trail">${ico('chevron-right', 'ico--sm')}</span></li>`;
   const used = state.usage ? `${(state.usage.usage / 1048576).toFixed(1)}MB / ${(state.usage.quota / 1048576).toFixed(0)}MB` : '확인 중';
   return `<div class="navbar is-large"><span class="nb-title">설정</span></div>
+    <ul class="list is-inset"><li class="row clickable" data-action="notes"><span>버전과 업데이트 노트<span class="sub">빌드 ${esc(__BUILD__)}</span></span><span class="trail">v${esc(__VERSION__)} ${ico('chevron-right', 'ico--sm')}</span></li></ul>
     <div class="section-header">계정</div><ul class="list is-inset">${account}</ul>
     <div class="section-header">만료 임박</div><ul class="list is-inset"><li class="row"><span>임박 기준</span><span class="trail"><div class="stepper"><button data-action="thr" data-d="-1" aria-label="빼기">${ico('minus', 'ico--sm')}</button><button class="val" data-action="thr-input" aria-label="임박 기준 ${s.threshold}일, 눌러서 직접 입력">${s.threshold}일</button><button data-action="thr" data-d="1" aria-label="더하기">${ico('plus', 'ico--sm')}</button></div></span></li></ul>
     <div class="section-header">홈 화면</div><ul class="list is-inset">${toggleRow('showFav', '즐겨찾기 보이기', s.showFav)}${toggleRow('showExp', '만료 임박 보이기', s.showExp)}</ul>
     <div class="section-footer">숨겨도 쿠폰은 전체 목록에 그대로 있어요. 순서는 홈에서 제목 오른쪽 손잡이를 끌어 바꿔요. 이 설정은 이 폰에만 적용돼요.</div>
-    <div class="section-header">쿠폰 등록</div><ul class="list is-inset">${toggleRow('ocrOn', '사진에서 글자 자동 입력', s.ocrOn)}</ul>
-    <div class="section-footer">쿠폰 사진을 고르면 유효기간·가게·이름·금액을 읽어서 채워 줘요. 틀릴 수 있어서 저장 전에 확인해야 해요. 처음 한 번 약 12MB를 내려받고, 사진은 폰 밖으로 나가지 않아요.</div>
     ${state.user ? notifSection(s, standalone) : ''}
     <div class="section-header">앱 잠금</div><ul class="list is-inset">${s.lockHash
       ? `<li class="row clickable" data-action="lock-delay"><span>잠그는 시점<span class="sub">앱을 나갔다 돌아왔을 때</span></span><span class="trail">${esc((LOCK_DELAYS.find((d) => d[0] === s.lockDelay) || LOCK_DELAYS[1])[1])} ${ico('chevron-right', 'ico--sm')}</span></li>
@@ -567,7 +566,7 @@ function settingsHtml() {
       <li class="row"><span>사용량</span><span class="trail">${used}</span></li>
       <li class="row"><span>홈 화면 앱으로 실행 중</span><span class="trail">${standalone ? '예' : '아니요'}</span></li></ul>
     <div class="section-footer">앱 아이콘을 지우면 이 폰의 쿠폰도 사라져요. 로그인해 두면 같은 구글 계정으로 다시 불러올 수 있어요.</div>
-    <div class="section-header">정보</div><ul class="list is-inset"><li class="row"><span><a href="./privacy.html">개인정보 처리방침</a></span></li><li class="row clickable" data-action="notes"><span>버전과 업데이트 노트<span class="sub">빌드 ${esc(__BUILD__)}</span></span><span class="trail">v${esc(__VERSION__)} ${ico('chevron-right', 'ico--sm')}</span></li></ul>
+    <div class="section-header">정보</div><ul class="list is-inset"><li class="row"><span><a href="./privacy.html">개인정보 처리방침</a></span></li></ul>
     ${state.admin ? adminSection() : ''}`;
 }
 
@@ -626,7 +625,7 @@ function pictureCard(d) {
 function categoryField(v) {
   const d = v.draft;
   const c = categoryOf(d.category);
-  return `<div class="field" id="cat-field"><span class="lbl" id="cat-lbl">카테고리</span><button class="textfield catfield" data-action="category" aria-labelledby="cat-lbl cat-val">${categoryIcon(d.category)}<span id="cat-val"${c ? '' : ' class="is-empty"'}>${c ? c.label : '고르지 않아도 돼요'}</span>${ico('chevron-right', 'ico--sm')}</button>${v.editId || d.catPicked ? '' : '<span class="help">가게와 상품 이름을 보고 저절로 골라요. 누르면 바꿀 수 있어요.</span>'}</div>`;
+  return `<div class="field" id="cat-field"><span class="lbl" id="cat-lbl">카테고리</span><button class="textfield catfield" data-action="category" aria-labelledby="cat-lbl cat-val">${categoryIcon(d.category)}<span id="cat-val"${c ? '' : ' class="is-empty"'}>${c ? c.label : '고르지 않아도 돼요'}</span>${ico('chevron-right', 'ico--sm')}</button>${v.editId || d.catPicked ? '' : '<span class="help">업체명과 상품 이름을 보고 저절로 골라요. 누르면 바꿀 수 있어요.</span>'}</div>`;
 }
 // 새로 등록하는 쿠폰의 카테고리를 가게와 상품 이름에 맞춘다. 직접 골랐으면(없음 포함) 두고, 이미 등록한 쿠폰은 건드리지 않는다.
 // 바뀌었으면 true. 아이콘을 쓰는 중이면 그림이 사라지지 않게 빈 값으로는 바꾸지 않는다
@@ -677,7 +676,7 @@ function formHtml(v) {
       ${d.imageBlob && !d.barcodeValue ? `<div class="card" style="background:var(--box-pink)"><div class="t-headline">바코드를 못 찾았어요</div><div class="t-footnote" style="color:var(--ink)">번호를 직접 적어 두면 쿠폰은 저장돼요.</div></div>` : ''}
       ${categoryField(v)}
       ${field('productName', '상품 이름', d.productName, 'placeholder="예: 아메리카노 톨 2잔" autocomplete="off"')}
-      ${field('issuer', '가게 이름', d.issuer, 'placeholder="예: 메가MGC커피" autocomplete="off"')}
+      ${field('issuer', '업체명', d.issuer, 'placeholder="예: 메가MGC커피" autocomplete="off"')}
       <div class="field"><span class="lbl">유효기간</span><label class="textfield"><input id="f-expiryDate" type="date" value="${esc(d.expiryDate)}"></label><span class="help">캡처에 적힌 날짜를 골라 주세요. 없으면 비워 둬요.</span></div>
       ${field('amount', '금액·내용', d.amount, 'placeholder="예: 5,000원" autocomplete="off"')}
       ${field('barcodeValue', '바코드 번호', d.barcodeValue, 'inputmode="numeric" autocomplete="off"')}
@@ -877,11 +876,11 @@ async function processFiles(files) {
   closeOverlay();
   if (skipped.length) toast(skipped[0] + (skipped.length > 1 ? ` 외 ${skipped.length - 1}장` : ''));
   if (!drafts.length) return;
-  if (state.settings.ocrOn) drafts.forEach((d) => { if (d.imageBlob) d.ocr = 'running'; });
+  drafts.forEach((d) => { if (d.imageBlob) d.ocr = 'running'; });
   state.view = { type: 'form', queue: drafts, index: 0, draft: drafts[0] };
   render();
   scrollTop();
-  if (state.settings.ocrOn) runOcr(drafts);
+  runOcr(drafts);
 }
 // 사진 글자를 읽어 비어 있는 칸만 채운다. 사용자가 이미 적은 값은 건드리지 않는다.
 async function runOcr(drafts) {
@@ -906,7 +905,7 @@ async function runOcr(drafts) {
   }
 }
 function ocrNote(d) {
-  if (d.ocr === 'running') return `<div class="card ocrnote"><div class="spinner" style="width:20px;height:20px;border-width:3px" role="status"></div><div class="t-footnote" style="color:var(--ink)">사진에서 글자를 읽는 중이에요. 그동안 직접 적어도 돼요.</div></div>`;
+  if (d.ocr === 'running') return `<div class="card ocrnote"><div class="spinner" style="width:20px;height:20px;border-width:3px" role="status"></div><div class="t-footnote" style="color:var(--ink)">사진에서 글자를 읽는 중이에요. 그동안 직접 적어도 돼요. 처음 한 번은 약 12MB를 내려받아서 더 걸려요. 사진은 이 폰 안에서만 읽어요.</div></div>`;
   if (d.ocr === 'done') return d.ocrFilled?.length ? `<div class="card ocrnote" style="background:var(--box-mint)"><div class="t-footnote" style="color:var(--ink)">사진에서 읽어 넣었어요. 틀린 곳이 없는지 확인해 주세요.</div></div>` : `<div class="card ocrnote"><div class="t-footnote" style="color:var(--ink)">사진에서 읽은 글자로는 채울 칸을 못 찾았어요. 직접 적어 주세요.</div></div>`;
   if (d.ocr === 'failed') return `<div class="card ocrnote"><div class="t-footnote" style="color:var(--ink)">글자를 읽지 못했어요. 인터넷이 필요한 첫 준비가 안 됐을 수 있어요. 직접 적어 주세요.</div></div>`;
   return '';

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { daysLeft, urgency, formatDday, isValidDateStr, trashDaysLeft, isTrashDue, parseLooseDate, formatExpiry, formatMonthDay, DAY_MS, hourLabel } from '../src/lib/dates.js';
+import { daysLeft, urgency, formatDday, isValidDateStr, trashDaysLeft, isTrashDue, parseLooseDate, formatExpiry, formatDay, DAY_MS, hourLabel } from '../src/lib/dates.js';
 
 const at = (y, m, d, h = 12, mi = 0) => new Date(y, m - 1, d, h, mi);
 
@@ -41,6 +41,9 @@ describe('urgency / 표시', () => {
   it('유효기간 문구와 없음', () => {
     expect(formatExpiry('2026-12-23')).toBe('2026.12.23 (수)까지');
     expect(formatExpiry('')).toBe('기한 없음');
+    expect(formatExpiry('2027-01-01')).toBe('2027.01.01 (금)까지');
+    expect(formatExpiry('2028-02-29')).toBe('2028.02.29 (화)까지');
+    expect(formatExpiry('2027-02-29')).toBe('기한 없음');
   });
 });
 
@@ -76,8 +79,8 @@ describe('휴지통 30일', () => {
 });
 
 describe('휴지통 날짜 표기', () => {
-  it('월.일 (요일)', () => { expect(formatMonthDay(new Date(2026, 11, 21, 10).getTime())).toBe('12.21 (월)'); });
-  it('값이 없으면 빈 문자열', () => { expect(formatMonthDay(undefined)).toBe(''); expect(formatMonthDay(NaN)).toBe(''); });
+  it('연.월.일 (요일)', () => { expect(formatDay(new Date(2026, 11, 21, 10).getTime())).toBe('2026.12.21 (월)'); });
+  it('값이 없으면 빈 문자열', () => { expect(formatDay(undefined)).toBe(''); expect(formatDay(NaN)).toBe(''); });
 });
 
 describe('서울 시각으로 바꾸기', () => {

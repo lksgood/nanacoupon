@@ -23,11 +23,8 @@ body{background:var(--bg);color:var(--label);font:400 16px var(--font-body);-web
 .mt{margin-top:var(--sp-16)}
 .hidden{display:none!important}
 a{color:var(--link)}
-.giftbox .body{padding:10px}
-.giftbox .body .thumbimg,.couponbox .thumb img,.ticket .pic img{width:100%;height:100%;object-fit:cover;border-radius:8px;background:#fff}
-.giftbox .body .thumbimg{border:var(--stroke-thin) solid var(--ink)}
+.favcard .pic img,.couponbox .thumb img,.ticket .pic img{width:100%;height:100%;object-fit:cover;border-radius:8px;background:#fff}
 .couponbox{width:100%;cursor:pointer;text-align:left;font:inherit}
-.giftbox{background:none;border:0;cursor:pointer;text-align:left;font:inherit}
 .empty{padding:48px var(--layout-gutter);text-align:center;color:var(--label-secondary)}
 .empty .ico{--icon-size:44px;color:var(--label-quaternary);margin-bottom:8px}
 .empty .t-title3{margin-bottom:6px}
@@ -79,9 +76,6 @@ input[type=date]{min-height:30px;font:400 16px var(--font-body)}
 .dday{font-size:15px}
 .couponbox .brand,.couponbox .date{font-size:14px}
 .couponbox .name{font-size:19px}
-.giftbox{width:112px}
-.giftbox .name{font-size:16px}
-.giftbox .brand{font-size:13px;color:var(--label-secondary)}
 .tabbar .tab{font-size:13px}
 .btn-sm{font-size:16px}
 .alert .al-msg{font-size:15px}
@@ -170,8 +164,8 @@ input[type=date]{min-height:30px;font:400 16px var(--font-body)}
 .card{padding:14px var(--sp-16)}
 .list .row{padding-top:12px;padding-bottom:12px}
 .list .row .sub{margin-top:3px}
-.giftbox .name{margin-top:10px}
 .list .row .sub{word-break:keep-all}
+.nw{white-space:nowrap}
 .dblocks{display:flex;flex-direction:column;gap:var(--sp-12);margin-top:var(--sp-8)}
 
 /* 목록에서 고르기, 숫자 입력 창 */
@@ -214,6 +208,21 @@ input[type=date]{min-height:30px;font:400 16px var(--font-body)}
 .dblocks.is-moving > .is-held .grip{background:var(--box-lemon)}
 @media (prefers-reduced-motion:reduce){.dblocks.is-moving > .dblock{transition:none}}
 
+/* 즐겨찾기 사진 카드 */
+.scrollrow:has(.favcard){gap:14px;padding-bottom:10px}
+.favcard{display:flex;flex-direction:column;flex:none;width:150px;padding:0;overflow:hidden;background:var(--box);border:var(--outline);border-radius:var(--r-lg);box-shadow:var(--elev-1);color:var(--on-box);text-align:left;cursor:pointer}
+.favcard:active{transform:translate(3px,3px);box-shadow:none}
+.favcard:focus-visible{outline:3px solid var(--ring);outline-offset:-3px}
+.favcard .pic{position:relative;display:grid;place-items:center;width:100%;height:112px;flex:none;overflow:hidden;background:var(--surface);border-bottom:var(--outline)}
+.favcard .pic img{border-radius:0}
+.favcard .pic .caticon{width:70px;height:70px}
+.favcard .pic .dday{position:absolute;top:7px;right:7px;font-size:16px}
+.favcard .txt{display:flex;flex-direction:column;flex:1;width:100%;gap:2px;padding:9px 11px 10px}
+.favcard .txt span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.favcard .brand:empty{display:none}
+.favcard .brand,.favcard .date{font:400 13px/1.35 var(--font-body)}
+.favcard .name{font:400 18px/1.25 var(--font-display)}
+
 /* 만료 임박 티켓: 상자 모양인 즐겨찾기·전체와 구분되게 절취선과 큰 남은 날을 쓴다 */
 .ticket{display:flex;width:100%;border:0;background:none;text-align:left;cursor:pointer;color:var(--ink);filter:drop-shadow(3px 3px 0 var(--ink))}
 .ticket:active{transform:translate(3px,3px);filter:none}
@@ -234,9 +243,19 @@ input[type=date]{min-height:30px;font:400 16px var(--font-body)}
 .noexp{margin:0 var(--layout-gutter);padding:12px var(--sp-16);border:2px dashed var(--separator-opaque);border-radius:var(--r-lg);font:400 15px/1.5 var(--font-body);color:var(--label-secondary);word-break:keep-all}
 .noexp b{font:400 16px var(--font-display);color:var(--ink)}
 
+@media (max-width:350px){ /* 좁은 폰에서도 연도까지 든 유효기간이 한 줄에 들어가게 */
+  .ticket .stub{width:66px}
+  .ticket .stub b{font-size:23px}
+  .ticket .main{gap:8px;padding:8px 6px 8px 12px}
+  .ticket .pic{width:44px;height:44px}
+  .ticket .pic .caticon{width:34px;height:34px}
+  .ticket .date{font-size:13px;letter-spacing:-.3px}
+  .couponbox{gap:8px;padding-left:10px;padding-right:10px}
+  .couponbox .date{font-size:13px;letter-spacing:-.3px}
+}
+
 /* 카테고리 아이콘과 고르기 */
 .caticon{width:40px;height:40px;flex:none;display:block;fill:none;stroke:var(--ink);stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
-.giftbox .body .caticon{width:50px;height:50px;margin-bottom:8px}
 .couponbox .thumb .caticon{width:36px;height:36px}
 .ticket .pic.is-icon{display:grid;place-items:center;background:var(--box)}
 .ticket .pic .caticon{width:44px;height:44px}
