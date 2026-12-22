@@ -5,11 +5,6 @@ const remote = { hang: false, coupons: [], images: new Map(), putCalls: [], stor
 vi.mock('../src/lib/firebase.js', () => ({
   fetchRemoteCoupons: async () => (remote.hang ? new Promise(() => {}) : remote.coupons.map((c) => ({ ...c }))),
   putRemoteCoupon: async (_u, c) => { remote.putCalls.push(c.id); remote.coupons = remote.coupons.filter((x) => x.id !== c.id).concat([c]); },
-  downloadImage: async (_u, kind, id) => {
-    const b = remote.images.get(`${kind}:${id}`);
-    if (!b) throw Object.assign(new Error('x'), { code: 'image-missing' });
-    return b;
-  },
   storageUpload: async (_u, kind, name, blob) => { if (remote.uploadError) throw remote.uploadError; remote.storage.set(`${kind}:${name}`, blob); },
   storageDownload: async (_u, kind, name) => {
     remote.reads = (remote.reads || 0) + 1;
@@ -20,7 +15,7 @@ vi.mock('../src/lib/firebase.js', () => ({
   },
   storageDelete: async (_u, kind, name) => { if (remote.storageError) throw remote.storageError; remote.storage.delete(`${kind}:${name}`); },
   storageList: async (_u, kind) => { if (remote.storageError) throw remote.storageError; return [...remote.storage.keys()].filter((k) => k.startsWith(kind + ':')).map((k) => k.slice(kind.length + 1)); },
-  deleteChunks: async (_u, id) => { if (remote.chunkError) throw remote.chunkError; remote.images.delete(`images:${id}`); remote.images.delete(`thumbs:${id}`); },
+  deleteOldPhotos: async () => { if (remote.chunkError) throw remote.chunkError; remote.images.clear(); remote.sweeps = (remote.sweeps || 0) + 1; },
 }));
 
 const { db } = await import('../src/lib/db.js');
@@ -34,7 +29,7 @@ const img = () => ({ blob: blob(), thumb: blob('image/jpeg'), mimeType: 'image/p
 
 beforeEach(async () => {
   await db.coupons.clear(); await db.images.clear(); await db.settings.clear();
-  remote.coupons = []; remote.images = new Map(); remote.putCalls = []; remote.hang = false; remote.storage = new Map(); remote.storageError = null; remote.uploadError = null; remote.chunkError = null; remote.reads = 0; setSyncTimeout(55000);
+  remote.coupons = []; remote.images = new Map(); remote.putCalls = []; remote.hang = false; remote.storage = new Map(); remote.storageError = null; remote.uploadError = null; remote.chunkError = null; remote.sweeps = 0; remote.reads = 0; setSyncTimeout(55000);
 });
 
 describe('동기화 실행', () => {
@@ -72,10 +67,9 @@ describe('동기화 실행', () => {
   it('영구 삭제는 서버 이미지도 지우고 삭제 기록을 남긴다', async () => {
     const c = await createCoupon({ fields: { productName: 'a' }, image: img() });
     await syncNow('u1'); await movePhotos('u1');
-    remote.images.set(`images:${c.imageId}`, blob()); // 옛 조각도 남아 있던 쿠폰
     await purgeCoupon(c.id);
     await syncNow('u1'); await movePhotos('u1');
-    expect([remote.images.size, remote.storage.size]).toEqual([0, 0]);
+    expect(remote.storage.size).toBe(0);
     expect(remote.coupons.find((x) => x.id === c.id).purged).toBe(true);
   });
   it('로그인 안 했으면 건너뛴다, 동시에 두 번 불러도 한 번만 돈다', async () => {
@@ -114,12 +108,6 @@ describe('동기화 실행', () => {
 // 사진 내용이 서로 달라야 "같은지 확인"이 의미가 있다
 const photo = (n, size = 8) => ({ ...img(), blob: new Blob([new Uint8Array(size).fill(n)], { type: 'image/png' }), thumb: new Blob([new Uint8Array(4).fill(n)], { type: 'image/jpeg' }) });
 const denied = () => Object.assign(new Error('cors'), { code: 'storage/retry-limit-exceeded' });
-// v0.8까지 쓰던 폰: 조각만 서버에 있는 상태를 만든다
-const asOldVersion = async (c) => {
-  const row = await db.images.get(c.imageId);
-  remote.images.set(`images:${c.imageId}`, row.blob); remote.images.set(`thumbs:${c.imageId}`, row.thumb);
-  await db.images.update(c.imageId, { synced: 2 });
-};
 const wipePhone = async () => { await db.coupons.clear(); await db.images.clear(); };
 
 describe('사진을 Storage로 옮기기', () => {
@@ -131,34 +119,36 @@ describe('사진을 Storage로 옮기기', () => {
     expect(await photoCounts()).toEqual({ total: 1, stored: 1, unsent: 0 });
     expect(await storageProblem()).toBeNull();
   });
-  it('이미 조각으로 올려 둔 사진(이전 버전)도 옮긴다', async () => {
-    const c = await createCoupon({ fields: { productName: 'a' }, image: photo(1) });
-    await syncNow('u1'); await asOldVersion(c);
-    expect((await photoCounts()).unsent).toBe(0);
-    await movePhotos('u1');
-    expect((await db.images.get(c.imageId)).stored).toBe(1);
-    expect([remote.images.size, remote.storage.size]).toEqual([0, 2]); // 확인이 끝나서 옛 조각은 지웠다
-  });
-  it('Storage에서 받아서 확인되기 전에는 옛 조각을 지우지 않는다', async () => {
-    const c = await createCoupon({ fields: { productName: 'a' }, image: photo(1) });
-    await syncNow('u1'); await asOldVersion(c);
-    remote.storageError = denied(); await movePhotos('u1');
-    expect([remote.images.size, remote.storage.size]).toEqual([2, 2]);
+  it('Firestore의 옛 사진은 모든 사진이 Storage에 있는 것을 확인한 뒤 한 번만 지운다', async () => {
+    remote.images.set('images:old', blob());
+    await createCoupon({ fields: { productName: 'a' }, image: photo(1) });
+    remote.storageError = denied();
+    await syncNow('u1'); await movePhotos('u1');
+    expect(remote.images.size).toBe(1);
     remote.storageError = null; await forgetStorageProblem();
-    remote.storage.set(`thumbs:${c.imageId}`, new Blob([new Uint8Array(1)])); // 잘못 올라간 파일
-    await movePhotos('u1');
-    expect(remote.images.size).toBe(2);
-  });
-  it('옛 조각 지우기가 실패하면 다음에 다시 지운다', async () => {
-    const c = await createCoupon({ fields: { productName: 'a' }, image: photo(1) });
-    await syncNow('u1'); await asOldVersion(c);
     remote.chunkError = new Error('offline');
     await movePhotos('u1').catch(() => {});
-    expect(remote.images.size).toBe(2);
-    remote.chunkError = null; await movePhotos('u1');
-    expect(remote.images.size).toBe(0);
+    expect(remote.images.size).toBe(1);
+    remote.chunkError = null;
+    await movePhotos('u1'); await movePhotos('u1');
+    expect([remote.images.size, remote.sweeps]).toEqual([0, 1]);
   });
-  it('앱을 지운 뒤: 조각이 없어도 Storage만으로 돌아오고 이미 옮긴 것으로 센다', async () => {
+  it('사진을 못 받은 쿠폰이 있으면 옛 사진을 지우지 않는다', async () => {
+    const a = await createCoupon({ fields: { productName: 'a' }, image: photo(1) });
+    await syncNow('u1');
+    await db.images.delete(a.imageId);
+    await movePhotos('u1');
+    expect(remote.sweeps).toBe(0);
+  });
+  it('삭제 기록은 불러온 쿠폰 수에 넣지 않는다', async () => {
+    const a = await createCoupon({ fields: { productName: 'a' }, image: photo(1) });
+    await createCoupon({ fields: { productName: 'b' }, image: photo(2) });
+    await syncNow('u1'); await movePhotos('u1');
+    await purgeCoupon(a.id); await syncNow('u1');
+    await wipePhone();
+    expect((await syncNow('u1')).pulled).toBe(1);
+  });
+  it('앱을 지운 뒤: Storage에서 돌아오고 이미 옮긴 것으로 센다', async () => {
     const c = await createCoupon({ fields: { productName: 'a' }, image: photo(7) });
     await syncNow('u1'); await movePhotos('u1');
     await wipePhone();
@@ -168,18 +158,17 @@ describe('사진을 Storage로 옮기기', () => {
     expect(new Uint8Array(await row.blob.arrayBuffer())[0]).toBe(7);
     expect(row.stored).toBe(1);
   });
-  it('Storage가 막혀도(CORS 등) 앱을 지운 뒤 쿠폰이 돌아오고, 옛 사진은 조각으로 돌아온다', async () => {
-    const a = await createCoupon({ fields: { productName: 'a' }, image: photo(1) });
-    const b = await createCoupon({ fields: { productName: 'b' }, image: photo(2) });
-    await asOldVersion(a); await asOldVersion(b);
-    await syncNow('u1'); remote.storageError = denied(); await movePhotos('u1'); await forgetStorageProblem();
-    await wipePhone(); remote.reads = 0;
+  it('Storage가 막혀도 앱을 지운 뒤 쿠폰은 돌아오고, 풀리면 사진도 돌아온다', async () => {
+    await createCoupon({ fields: { productName: 'a' }, image: photo(1) });
+    await createCoupon({ fields: { productName: 'b' }, image: photo(2) });
+    await syncNow('u1'); await movePhotos('u1');
+    await wipePhone(); remote.storageError = denied(); remote.reads = 0;
     const r = await syncNow('u1');
-    expect([r.failed, r.pendingImages, r.pulled]).toEqual([[], 0, 2]);
-    expect(await db.images.get(a.imageId)).toBeTruthy();
-    expect((await db.images.get(b.imageId)).stored).toBe(0);
+    expect([r.failed, r.pendingImages, r.pulled]).toEqual([[], 2, 2]);
     expect(remote.reads).toBe(1); // 한 번 막히면 사진마다 기다리지 않는다
-    expect((await storageProblem()).code).toBe('storage/retry-limit-exceeded');
+    remote.storageError = null; await forgetStorageProblem();
+    expect((await syncNow('u1')).pendingImages).toBe(0);
+    expect((await photoCounts()).stored).toBe(2);
   });
   it('올라가지만 받기가 안 되면 옮긴 것으로 세지 않고, 풀린 뒤 이어서 옮긴다', async () => {
     await createCoupon({ fields: { productName: 'a' }, image: photo(1) });
@@ -210,17 +199,6 @@ describe('사진을 Storage로 옮기기', () => {
     await forgetStorageProblem(); await movePhotos('u1');
     expect((await photoCounts()).stored).toBe(1);
     expect(new Uint8Array(await remote.storage.get(`images:${c.imageId}`).arrayBuffer())[0]).toBe(1);
-  });
-  it('옛 버전 폰이 상품 그림을 조각에만 바꿔도, Storage의 옛 그림을 받지 않고 새 그림을 옮긴다', async () => {
-    const c = await createCoupon({ fields: { productName: 'a' }, image: photo(1) });
-    await syncNow('u1'); await movePhotos('u1');
-    remote.images.set(`thumbs:${c.imageId}`, new Blob([new Uint8Array(3).fill(5)], { type: 'image/jpeg' }));
-    remote.coupons = remote.coupons.map((x) => ({ ...x, thumbRev: 1, updatedAt: x.updatedAt + 10 }));
-    await syncNow('u1');
-    const row = await db.images.get(c.imageId);
-    expect([row.thumb.size, row.stored]).toEqual([3, 0]);
-    await movePhotos('u1');
-    expect(remote.storage.get(`thumbs:${storageName('thumbs', c.imageId, 1)}`).size).toBe(3);
   });
   it('영구 삭제는 Storage 사진(다시 고른 그림 포함)도 지우고 다른 사진은 남긴다', async () => {
     const a = await createCoupon({ fields: { productName: 'a' }, image: photo(1) });
@@ -290,13 +268,13 @@ describe('사진을 Storage로 옮기기', () => {
     await syncNow('u1'); await movePhotos('u1');
     expect((await photoCounts()).unsent).toBe(1);
   });
-  it('새 버전에서 다시 고른 상품 그림이 아직 안 올라왔으면, 옛 조각의 예전 그림을 새 그림으로 받지 않는다', async () => {
+  it('다시 고른 상품 그림이 아직 안 올라왔으면 기다렸다가 받는다', async () => {
     const c = await createCoupon({ fields: { productName: 'a' }, image: photo(1) });
-    await syncNow('u1'); await asOldVersion(c);
-    remote.coupons = remote.coupons.map((x) => ({ ...x, thumbRev: 1, thumbInStorage: true, updatedAt: x.updatedAt + 10 }));
+    await syncNow('u1'); await movePhotos('u1');
+    remote.coupons = remote.coupons.map((x) => ({ ...x, thumbRev: 1, updatedAt: x.updatedAt + 10 }));
     expect((await syncNow('u1')).pendingImages).toBe(1);
     expect((await db.images.get(c.imageId)).thumbRev || 0).toBe(0);
-    remote.storage.set(`thumbs:${c.imageId}.r1`, new Blob([new Uint8Array(3)]));
+    remote.storage.set(`thumbs:${storageName('thumbs', c.imageId, 1)}`, new Blob([new Uint8Array(3)]));
     await syncNow('u1');
     expect((await db.images.get(c.imageId)).thumb.size).toBe(3);
   });

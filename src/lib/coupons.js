@@ -70,7 +70,7 @@ export async function createCoupon({ fields, image }) {
     dirty: 1,
   };
   await db.transaction('rw', db.coupons, db.images, async () => {
-    if (image) await db.images.put({ ...image, id: imageId, couponId: id, createdAt: now, synced: 0 });
+    if (image) await db.images.put({ ...image, id: imageId, couponId: id, createdAt: now });
     await db.coupons.put(coupon);
   });
   return coupon;

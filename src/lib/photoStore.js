@@ -1,11 +1,7 @@
 // 쿠폰 사진은 Firebase Storage에만 올린다(Firestore에는 쿠폰 데이터만).
-// v0.8까지 Firestore에 조각으로 올린 사진은 Storage로 복사하고, 확인이 끝날 때까지 받을 때만 대신 쓴다.
-// images 표의 표시: sent 1 = Storage에 올림, stored 1 = 다시 받아서 원본과 같은 것까지 확인함,
-// synced 2 = 조각이 서버에 있음(v0.8까지), cleared 1 = 확인을 마쳐서 서버의 조각을 지움
+// images 표의 표시: sent 1 = Storage에 올림, stored 1 = 다시 받아서 원본과 같은 것까지 확인함
 import { db, getSetting, setSetting } from './db.js';
 import * as fb from './firebase.js';
-
-export const HAS_CHUNKS = 2;
 
 const THUMB_MS = 8000;
 const IMAGE_MS = 20000;
@@ -36,18 +32,16 @@ async function resting(now = Date.now()) {
   return !!p && now - p.at < RETRY_AFTER_MS && now >= p.at;
 }
 
-// 사진 한 장 받기. chunks가 false면 옛 조각은 보지 않는다. 돌려주는 값: { blob, from: 'storage' | 'chunks' }
-export async function fetchPhoto(uid, kind, id, { rev = 0, type, chunks = true } = {}) {
+// 사진 한 장 받기. 아직 올라오지 않았거나 Storage가 막혀 있으면 image-missing(다음 동기화에 다시 받는다)
+export async function fetchPhoto(uid, kind, id, { rev = 0, type } = {}) {
   if (!(await resting())) {
     try {
-      const blob = await limitTime(fb.storageDownload(uid, kind, storageName(kind, id, rev), type), kind === 'thumbs' ? THUMB_MS : IMAGE_MS);
-      return { blob, from: 'storage' };
+      return await limitTime(fb.storageDownload(uid, kind, storageName(kind, id, rev), type), kind === 'thumbs' ? THUMB_MS : IMAGE_MS);
     } catch (e) {
       if (!isMissing(e)) await rememberProblem(e);
     }
   }
-  if (!chunks) throw Object.assign(new Error('not in storage yet'), { code: 'image-missing' });
-  return { blob: await fb.downloadImage(uid, kind, id, type), from: 'chunks' };
+  throw Object.assign(new Error('photo not available'), { code: 'image-missing' });
 }
 
 async function sameBytes(a, b) {
@@ -92,7 +86,7 @@ export async function photoCounts() {
   return {
     total: rows.length,
     stored: rows.filter((r) => r.stored === 1).length,
-    unsent: rows.filter((r) => r.sent !== 1 && r.stored !== 1 && r.synced !== HAS_CHUNKS).length, // 이 폰에만 있는 사진
+    unsent: rows.filter((r) => r.sent !== 1 && r.stored !== 1).length, // 이 폰에만 있는 사진
   };
 }
 
@@ -153,15 +147,21 @@ async function doMove(uid) {
     await rememberProblem(e);
     return;
   }
-  // 3) 확인까지 끝난 사진만 Firestore의 옛 조각을 지운다. 실패하면 다음에 다시 한다
-  for (const id of await db.images.toCollection().primaryKeys()) {
-    if (enough()) return;
-    const img = await db.images.get(id);
-    if (!img || img.stored !== 1 || img.cleared === 1) continue;
-    await fb.deleteChunks(uid, id);
-    await markIfSame(img, { cleared: 1, synced: 0 });
-  }
+  await sweepOldPhotos(uid);
 }
+
+// v0.8까지 Firestore(imgdata)에 올린 사진을 계정마다 한 번 지운다.
+// 이 폰의 모든 쿠폰 사진이 Storage에 있는 것을 확인한 뒤에만 지운다.
+async function sweepOldPhotos(uid) {
+  const key = `oldPhotosSwept:${uid}`;
+  if (await getSetting(key, false)) return;
+  const coupons = (await db.coupons.toArray()).filter((c) => !c.purged && c.imageId);
+  const images = await db.images.bulkGet(coupons.map((c) => c.imageId));
+  if (!images.every((i) => i?.stored === 1)) return;
+  await fb.deleteOldPhotos(uid);
+  await setSetting(key, true);
+}
+
 // 그사이 상품 그림을 다시 골랐거나 지운 사진에는 표시하지 않는다
 async function markIfSame(img, patch) {
   await db.transaction('rw', db.images, async () => {

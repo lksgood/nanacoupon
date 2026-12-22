@@ -664,7 +664,7 @@ async function readOriginal(imageId) {
     const c = state.coupons.find((x) => x.imageId === imageId);
     if (!state.user || !c) return null;
     try {
-      const { blob } = await fetchPhoto(state.user.uid, 'images', imageId, { type: row.mimeType || c.imageMime || 'image/jpeg' });
+      const blob = await fetchPhoto(state.user.uid, 'images', imageId, { type: row.mimeType || c.imageMime || 'image/jpeg' });
       await db.images.update(imageId, { blob });
       toast('원본 이미지를 서버에서 다시 받았어요');
       return blob;
@@ -863,10 +863,9 @@ async function saveForm() {
       if (v.draft.newThumb && cur?.imageId) {
         // 상품 이미지를 다시 골랐다: 이 폰의 썸네일을 바꾸고, 다른 기기가 알 수 있게 번호를 올린다
         const rev = (cur.thumbRev || 0) + 1;
-        await db.images.update(cur.imageId, { thumb: v.draft.newThumb, thumbRev: rev, synced: 0, sent: 0, stored: 0 });
+        await db.images.update(cur.imageId, { thumb: v.draft.newThumb, thumbRev: rev, sent: 0, stored: 0 });
         patch.thumbRegion = v.draft.thumbRegion;
         patch.thumbRev = rev;
-        patch.thumbInStorage = true; // 옛 조각에는 예전 그림이 있으니 다른 폰이 그걸 받지 않게
         const old = urlCache.get(`t:${cur.imageId}`);
         if (old) urlCache.delete(`t:${cur.imageId}`); // 화면에 남은 그림이 깨지지 않게 주소는 바로 지우지 않는다
       }
