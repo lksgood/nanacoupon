@@ -43,23 +43,17 @@ export function formatDday(days) {
 
 const DOW = ['일', '월', '화', '수', '목', '금', '토'];
 
+// 앱에 보이는 날짜는 모두 이 모양. 예: 2026.12.21 (월)
+export function formatDay(ts) {
+  if (!Number.isFinite(ts)) return '';
+  const d = new Date(ts);
+  return `${d.getFullYear()}.${pad(d.getMonth() + 1)}.${pad(d.getDate())} (${DOW[d.getDay()]})`;
+}
+
 export function formatExpiry(expiry) {
   if (!isValidDateStr(expiry)) return '기한 없음';
   const [y, m, d] = expiry.split('-').map(Number);
-  return `${y}.${pad(m)}.${pad(d)} (${DOW[new Date(y, m - 1, d).getDay()]})까지`;
-}
-
-export function formatShort(expiry) {
-  if (!isValidDateStr(expiry)) return '';
-  const [, m, d] = expiry.split('-').map(Number);
-  return `${pad(m)}.${pad(d)} (${DOW[new Date(+expiry.slice(0, 4), m - 1, d).getDay()]})까지`;
-}
-
-// 휴지통 줄에 쓰는 짧은 날짜. 예: 12.21 (월)
-export function formatMonthDay(ts) {
-  if (!Number.isFinite(ts)) return '';
-  const d = new Date(ts);
-  return `${pad(d.getMonth() + 1)}.${pad(d.getDate())} (${DOW[d.getDay()]})`;
+  return `${formatDay(new Date(y, m - 1, d).getTime())}까지`;
 }
 
 // 휴지통: 보낸 뒤 30일이 지나면 영구 삭제 대상. 남은 일수(올림).
