@@ -26,13 +26,15 @@ body{-webkit-text-stroke:var(--thick);word-break:keep-all;overflow-wrap:break-wo
 .topbar .navbar>:nth-child(3){justify-self:end}
 .screen.has-topbar{padding-top:0}
 .savebar{flex:none;padding:10px var(--layout-gutter) max(10px,var(--safe-bottom));background:var(--surface);border-top:var(--outline);z-index:10}
-.savebar .err{color:var(--urgent-ink);text-align:center;margin-bottom:8px}
-.savebar .err:empty{display:none}
-/* 저장 버튼이 있는 화면은 키보드가 뜨면 보이는 부분에 맞춰 줄인다. 위쪽 줄과 저장 버튼이 둘 다 보인다 */
-#app:has(>.savebar){height:calc(100% - var(--kb,0px));top:var(--pan,0px)}
-#app:has(>.savebar) .screen::after{display:none}
+.form-err{color:var(--urgent-ink);text-align:center;margin-bottom:8px}
+.form-err:empty,html:not(.typing) :is(.quicksave,.topbar .form-err){display:none}
+/* 글자를 적는 동안에는 저장 칸을 숨긴다. iPhone은 키보드 위에 막대를 하나 더 띄워서, 그 위에 둔 버튼을 덮고 적는 칸까지 가린다 */
+.typing .savebar{display:none}
+/* iOS가 화면을 밀어 올려도 위쪽 줄이 보이게 그만큼 내려온다. 아래는 마지막 칸도 위로 올릴 수 있게 비워 둔다 */
+#app:has(>.savebar){height:calc(100% - var(--pan,0px));top:var(--pan,0px)}
+#app:has(>.savebar) .screen::after{height:0}
+.typing #app:has(>.savebar) .screen::after{height:75vh}
 body:has(.savebar) #toast{bottom:calc(var(--tabbar-h) + 66px)}
-.kb-open .savebar{padding-top:8px;padding-bottom:8px}
 .tabbar-wrap{position:absolute;left:0;right:0;bottom:0;max-width:560px;margin:0 auto;z-index:20}
 .stack{display:flex;flex-direction:column;gap:var(--sp-12)}
 .pad{padding:0 var(--layout-gutter)}
@@ -104,7 +106,7 @@ input[type=date]{min-height:30px;font:400 var(--fs-body) var(--font-body)}
 
 /* 앱 잠금: 화면을 꽉 채우고 안내와 숫자판을 가운데 모아요. 누르는 즉시 반응하도록 transition 없음 */
 /* 화면 크기 값(앱 관리자). 창과 토스트보다 위, 잠금 화면보다 아래. 누르기는 뒤로 지나간다 */
-#screen-hud{position:absolute;top:var(--safe-top);left:0;right:0;z-index:150;pointer-events:none;background:rgba(0,0,0,.62);color:#fff;font:400 12px/1.45 var(--font-body);padding:5px 10px;text-align:center;overflow-wrap:anywhere}
+#screen-hud{position:absolute;top:calc(var(--safe-top) + var(--pan,0px));left:0;right:0;z-index:150;pointer-events:none;background:rgba(0,0,0,.62);color:#fff;font:400 12px/1.45 var(--font-body);padding:5px 10px;text-align:center;overflow-wrap:anywhere}
 #lock{position:absolute;inset:0;z-index:200;background:var(--bg,#F0E8FF);display:flex;justify-content:center;overflow:hidden;-webkit-user-select:none;user-select:none}
 #lock[hidden]{display:none}
 .lockbox{width:100%;max-width:520px;height:100%;padding:calc(var(--safe-top) + 16px) 24px calc(16px + var(--safe-bottom));display:flex;flex-direction:column;align-items:center;justify-content:center;gap:clamp(16px,5vh,44px);text-align:center}

@@ -9,6 +9,10 @@ export function isTyping(el) {
   return el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || !!el.isContentEditable;
 }
 
+// 화면 키보드가 올라오는 칸인지. 날짜와 고르기 칸은 키보드 대신 작은 창이 뜬다
+const PICKERS = new Set(['date', 'time', 'datetime-local', 'month', 'week']);
+export const usesKeyboard = (el) => isTyping(el) && el.tagName !== 'SELECT' && !PICKERS.has(el.type);
+
 // 키보드가 가린 높이. 입력 중이 아니거나 차이가 작으면(주소창 등) 0
 export function keyboardHeight({ innerHeight, height, scale, typing }) {
   if (!typing || Math.abs(scale - 1) > 0.01) return 0;
@@ -22,9 +26,10 @@ const QUIET = 400; // 키보드나 화면 크기가 바뀐 뒤 이만큼은 누�
 const QUIET_TOUCH = 100; // 손을 뗐거나 자리를 되돌린 직후
 const PUT_BACK = 300; // 맨 위로 가는 iOS 움직임이 끝난 뒤 1px 자리로 돌린다
 
-// 키보드가 떠 있는 동안에는 --kb(가린 높이)와 --pan(iOS가 화면을 밀어 올린 거리)을 적어 둔다. 저장 버튼이 있는 화면은
-// 이 값으로 보이는 부분에 꼭 맞춘다(app.css). 그 뒤 적는 칸을 onKeyboard로 알려 준다
-export function lockPage({ win = window, onStatusTap = null, onKeyboard = null } = {}) {
+// 손으로 쓰는 기기에서 글자를 적는 동안에는 html에 typing을 붙이고, 적는 칸이 바뀔 때마다 onType으로 알려 준다.
+// 키보드가 떴는지를 높이로 재지 않는 이유: iPhone 홈 화면 앱에서 키보드가 떠도 가린 높이가 0으로 나온 적이 있다(v0.23.0).
+// --pan은 iOS가 화면을 밀어 올린 거리다. 위쪽 줄이 그만큼 따라 내려온다(app.css)
+export function lockPage({ win = window, onStatusTap = null, onType = null, touch = win.navigator.maxTouchPoints > 0 } = {}) {
   const doc = win.document;
   const root = doc.documentElement;
   const vv = win.visualViewport;
@@ -46,15 +51,18 @@ export function lockPage({ win = window, onStatusTap = null, onKeyboard = null }
     if (next !== kb) { // 키보드에 가린 아래쪽 칸까지 스크롤할 수 있게 그만큼 여백을 준다
       kb = next;
       if (kb) root.style.setProperty('--kb', `${kb}px`); else root.style.removeProperty('--kb');
-      root.classList.toggle('kb-open', kb > 0);
-      field = null;
     }
-    const moved = kb ? Math.min(kb, Math.max(0, Math.round(win.scrollY + vv.offsetTop) - rest)) : 0;
+    const moved = typing ? Math.min(kb || root.clientHeight, Math.max(0, Math.round(win.scrollY + (vv?.offsetTop || 0)) - rest)) : 0;
     if (moved !== pan) {
       pan = moved;
       if (pan) root.style.setProperty('--pan', `${pan}px`); else root.style.removeProperty('--pan');
     }
-    if (kb && field !== doc.activeElement) { field = doc.activeElement; onKeyboard?.(field); }
+    const now = touch && usesKeyboard(doc.activeElement) ? doc.activeElement : null;
+    if (now !== field) {
+      field = now;
+      root.classList.toggle('typing', !!field);
+      if (field) onType?.(field);
+    }
     // 입력칸을 보여 주려고 iOS가 페이지를 올리는 것만 허용하고, 입력이 끝나면 바로 처음 자리로 둔다
     if (typing) { atRest = false; return; }
     if (rest && win.scrollY <= 0) { // 0으로 올라간 것은 누르기일 수 있어서 잠시 뒤에 돌린다
@@ -98,14 +106,13 @@ export function lockPage({ win = window, onStatusTap = null, onKeyboard = null }
   };
 }
 
-// 적는 칸이 스크롤 칸 밖에 걸쳐 있으면 보이는 데까지만 옮긴다. 칸이 더 크면 윗부분을 보여 준다
-export function revealField(screen, field, gap = 12) {
+// 적는 칸을 스크롤 칸의 위쪽으로 올린다. iOS는 적는 칸이 키보드에 가릴 때만 화면을 통째로 밀기 때문에, 미리 올려 두면 밀지 않는다.
+// 키보드 높이는 기기마다 다르고 못 잴 때도 있어서 쓰지 않는다. 이미 위쪽(5분의 2 안)에 다 보이면 그대로 둔다
+export function liftField(screen, field, gap = 12) {
   const view = screen.getBoundingClientRect();
   const box = field.getBoundingClientRect();
-  const below = box.bottom + gap - view.bottom;
-  const above = box.top - gap - view.top;
-  if (above < 0) screen.scrollTop += above;
-  else if (below > 0) screen.scrollTop += Math.min(below, above);
+  if (box.top >= view.top && box.bottom <= view.top + (view.bottom - view.top) * 0.4) return;
+  screen.scrollTop += box.top - gap - view.top;
 }
 
 // 칸을 맨 위로 올린다. iPhone은 손을 뗀 뒤 저절로 미끄러지거나 끝에서 튕기는 동안에는 이 명령을 무시해서,

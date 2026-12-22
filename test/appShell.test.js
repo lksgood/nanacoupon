@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { isTyping, keyboardHeight, lockPage, revealField, screenReport, scrollToTop } from '../src/lib/appShell.js';
+import { isTyping, keyboardHeight, liftField, lockPage, screenReport, scrollToTop } from '../src/lib/appShell.js';
 
 describe('화면 구조', () => {
   const read = (f) => readFileSync(`src/${f}`, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
@@ -61,20 +61,29 @@ describe('lockPage', () => {
     document.getElementById('r').blur(); vi.runAllTimers();
     expect(window.scrollY).toBe(0); expect(root.style.getPropertyValue('--kb')).toBe('');
   });
-  it('키보드가 뜨면 밀린 거리를 적고, 적는 칸이 바뀔 때만 한 번씩 알린다', () => {
-    const seen = vi.fn(); stop = lockPage({ onKeyboard: (el) => seen(el.id) }); const pan = () => root.style.getPropertyValue('--pan');
-    document.getElementById('q').focus(); expect(seen).not.toHaveBeenCalled(); // 키보드가 아직 안 떴다
-    vv.height = 540; window.scrollY = 100; vv.offsetTop = 20; fire(vv, 'resize'); fire(vv, 'scroll');
-    expect(pan()).toBe('120px'); expect(root.classList.contains('kb-open')).toBe(true);
-    window.scrollY = 900; fire(window, 'scroll'); expect(pan()).toBe('339px'); // 가린 높이보다 더 밀지 않는다
-    window.scrollY = -30; vv.offsetTop = 0; fire(window, 'scroll'); expect(pan()).toBe('');
-    document.getElementById('r').focus(); expect(seen.mock.calls).toEqual([['q'], ['r']]);
-    vv.height = 879; document.getElementById('r').blur(); vi.runAllTimers();
-    expect(root.classList.contains('kb-open')).toBe(false); expect(root.style.getPropertyValue('--kb')).toBe('');
+  it('적는 동안 typing을 붙이고, 칸이 바뀔 때만 한 번씩 알린다. 키보드 높이가 0으로 나와도 된다', () => {
+    const seen = vi.fn(); stop = lockPage({ touch: true, onType: (el) => seen(el.id, root.classList.contains('typing')) });
+    document.getElementById('q').focus(); fire(vv, 'resize'); fire(window, 'scroll');
+    document.getElementById('r').focus(); vi.runAllTimers();
+    expect(seen.mock.calls).toEqual([['q', true], ['r', true]]);
+    document.getElementById('r').blur(); vi.runAllTimers(); expect(root.classList.contains('typing')).toBe(false);
+    document.getElementById('r').focus(); expect(seen).toHaveBeenCalledTimes(3); // 같은 칸을 다시 눌러도 알린다
   });
-  it('시계 누르기용 1px은 밀린 거리로 세지 않는다', () => {
-    stop = lockPage({ onStatusTap: vi.fn() }); document.getElementById('q').focus(); vv.height = 540; fire(vv, 'resize');
-    expect(root.style.getPropertyValue('--pan')).toBe('');
+  it('손으로 쓰는 기기가 아니거나 날짜 칸이면 typing을 붙이지 않는다', () => {
+    stop = lockPage({ touch: false }); document.getElementById('q').focus(); expect(root.classList.contains('typing')).toBe(false); stop();
+    document.body.innerHTML = '<input id="d" type="date">'; stop = lockPage({ touch: true });
+    document.getElementById('d').focus(); expect(root.classList.contains('typing')).toBe(false);
+  });
+  it('밀린 거리를 적고, 끝나면 지운다', () => {
+    const pan = () => root.style.getPropertyValue('--pan'); Object.defineProperty(root, 'clientHeight', { configurable: true, value: 879 });
+    stop = lockPage({ touch: true, onStatusTap: vi.fn() }); document.getElementById('q').focus();
+    fire(window, 'scroll'); expect(pan()).toBe(''); // 시계 누르기용 1px은 세지 않는다
+    window.scrollY = 306; fire(window, 'scroll'); expect(pan()).toBe('305px'); // 가린 높이를 몰라도 따라간다
+    window.scrollY = 101; vv.offsetTop = 20; fire(vv, 'scroll'); expect(pan()).toBe('120px');
+    vv.height = 540; window.scrollY = 900; fire(vv, 'resize'); expect(pan()).toBe('339px'); // 가린 높이를 알면 그보다 더 가지 않는다
+    window.scrollY = -30; vv.offsetTop = 0; fire(window, 'scroll'); expect(pan()).toBe('');
+    window.scrollY = 200; fire(window, 'scroll'); document.getElementById('q').blur(); vi.runAllTimers(); expect(pan()).toBe(''); expect(window.scrollY).toBe(1);
+    delete root.clientHeight;
   });
   describe('시계 누르기', () => {
     let tap;
@@ -114,12 +123,11 @@ describe('lockPage', () => {
   it('visualViewport가 없어도 된다', () => { window.visualViewport = undefined; expect(() => { stop = lockPage(); }).not.toThrow(); expect(screenReport()).toContain('보임 -'); });
 });
 
-describe('revealField', () => {
+describe('liftField', () => {
   const box = (top, bottom) => ({ getBoundingClientRect: () => ({ top, bottom }), scrollTop: 100 });
-  const run = (top, bottom) => { const s = box(60, 400); revealField(s, box(top, bottom)); return s.scrollTop; };
-  it('다 보이면 그대로 둔다(간격까지 딱 맞을 때 포함)', () => { expect(run(200, 250)).toBe(100); expect(run(72, 388)).toBe(100); });
-  it('아래나 위로 가려지면 그만큼만 옮긴다', () => { expect(run(360, 410)).toBe(122); expect(run(50, 100)).toBe(78); });
-  it('칸이 화면보다 크면 윗부분을 보여 준다', () => { expect(run(100, 900)).toBe(128); });
+  const run = (top, bottom) => { const s = box(60, 560); liftField(s, box(top, bottom)); return s.scrollTop; };
+  it('위쪽에 다 보이면 그대로 둔다', () => { expect(run(60, 260)).toBe(100); });
+  it('아래쪽에 있거나 위로 가려졌으면 맨 위로 올린다', () => { expect(run(200, 261)).toBe(228); expect(run(59, 120)).toBe(87); });
 });
 
 describe('scrollToTop', () => {
