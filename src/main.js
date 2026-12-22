@@ -12,7 +12,7 @@ import {
   boxColorFor, compareByExpiry, matchesQuery, isExpiring, parseThreshold, THRESHOLD_MIN, THRESHOLD_MAX, createCoupon, updateCoupon,
   trashCoupon, restoreCoupon, purgeCoupon, purgeExpiredTrash, listCoupons,
 } from './lib/coupons.js';
-import { daysLeft, urgency, formatDday, formatDate, formatExpiry, formatDay, hourLabel, trashDaysLeft, isValidDateStr, parseLooseDate } from './lib/dates.js';
+import { daysLeft, urgency, formatDday, formatDate, formatExpiry, formatDay, hourLabel, trashDueText, isValidDateStr, parseLooseDate } from './lib/dates.js';
 import { CATEGORIES, categoryOf, categoryIcon, pictureFields, showsIcon, usedCategories } from './lib/categories.js';
 import { normalizeOrder, moveSection } from './lib/homeOrder.js';
 import { listCount } from './lib/listCount.js';
@@ -480,13 +480,14 @@ function emptyHtml(searching, total, cat) {
 /* ---------- 화면: 휴지통 ---------- */
 function trashHtml() {
   const rows = state.coupons.filter((c) => c.status === 'trashed').sort((a, b) => b.trashedAt - a.trashedAt);
-  const body = rows.length ? `<ul class="list is-inset">${rows.map((c) => {
+  const body = rows.length ? `<div class="trash-note">쿠폰을 30일 동안 보관해요. 그 뒤에는 완전히 지워져서 되돌릴 수 없어요.</div><ul class="list is-inset">${rows.map((c) => {
     const used = c.trashReason === 'used';
-    return `<li class="row trash-row"><span class="what"><span style="display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(c.productName)}</span>
-      <span class="sub"><span class="tbadge ${used ? 'is-used' : 'is-del'}">${ico(used ? 'check' : 'trash', 'ico--sm')}${used ? '사용 완료' : '삭제'}</span> <span class="nw">${formatDay(c.trashedAt)}</span></span>
-      <span class="sub"><span class="nw">${formatExpiry(c.expiryDate)}</span></span><span class="sub">${trashDaysLeft(c.trashedAt)}일 뒤 삭제</span></span>
-      <span class="trail"><button class="btn btn-sm btn-bordered" data-action="restore" data-id="${esc(c.id)}">되돌리기</button><button class="btn btn-icon btn-destructive" data-action="purge" data-id="${esc(c.id)}" aria-label="바로 지우기">${ico('trash', 'ico--sm')}</button></span></li>`; }).join('')}</ul>
-    <div class="section-footer">휴지통에 넣고 30일이 지나면 저절로 지워져요.</div>`
+    const due = trashDueText(c.trashedAt);
+    const line = (label, value) => `<span class="sub tline"><span class="tlabel">${label}</span><span>${value}</span></span>`;
+    return `<li class="row trash-row"><span class="what"><span class="tname">${esc(c.productName)}</span>
+      <span class="sub tstate ${used ? 'is-used' : 'is-del'}"><span class="tmark">${ico(used ? 'check' : 'trash', 'ico--sm')}${formatDay(c.trashedAt)} ${used ? '사용 완료' : '삭제'}</span></span>
+      ${line('유효기간', `<span class="nw">${isValidDateStr(c.expiryDate) ? formatExpiry(c.expiryDate) : '없음'}</span>`)}${due ? line('완전 삭제', `<span class="nw">${due.day}</span> <span class="nw">(${due.left})</span>`) : ''}</span>
+      <span class="trail"><button class="btn btn-sm btn-bordered" data-action="restore" data-id="${esc(c.id)}">되돌리기</button><button class="btn btn-icon btn-destructive" data-action="purge" data-id="${esc(c.id)}" aria-label="바로 지우기">${ico('trash', 'ico--sm')}</button></span></li>`; }).join('')}</ul>`
     : `<div class="empty">${ico('trash')}<div class="t-title3">휴지통이 비어 있어요</div><div class="t-footnote">사용 완료하거나 삭제한 쿠폰이 여기로 와요.</div></div>`;
   return `<div class="navbar is-large"><span class="nb-title">휴지통</span></div>${body}`;
 }
