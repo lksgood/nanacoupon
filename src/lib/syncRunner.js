@@ -7,34 +7,35 @@ let running = null;
 export let SYNC_TIMEOUT_MS = 55000;
 export const setSyncTimeout = (ms) => { SYNC_TIMEOUT_MS = ms; };
 
-// 서버 읽기를 줄이려고 평소에는 바뀐 것만 읽고, 30일에 한 번만 전부 읽는다(오래된 삭제 기록 정리, 옛 버전이 올린 변경 맞추기).
+// 서버는 백업이다. 평소에는 바뀐 쿠폰을 올리기만 하고 읽지 않는다. 처음이거나 폰이 비었을 때, 그리고 30일에 한 번만
+// 전부 읽는다(오래된 삭제 기록 정리, 다른 기기가 올린 변경 맞추기).
 // 삭제 기록 보관 기간(tombstones.js의 KEEP_DAYS)보다 짧아야, 오래 안 켠 폰이 켜자마자 전부 읽고 지워진 쿠폰을 알아챈다.
 export const FULL_EVERY_MS = 30 * 24 * 60 * 60 * 1000;
 // 서버 시각 순서와 저장되는 순서가 조금 어긋날 수 있어서, 지난번 지점보다 조금 앞부터 읽는다.
 export const OVERLAP_MS = 10 * 1000;
-// 올릴 것이 없으면 앱을 열거나 돌아와도 이 시간 안에는 서버를 읽지 않는다.
-export const READ_EVERY_MS = 24 * 60 * 60 * 1000;
-// { at: 이 서버 시각까지 받았음, readAt: 마지막으로 읽은 때, fullAt: 마지막으로 전부 읽은 때 }
+// { at: 이 서버 시각까지 받았음, fullAt: 마지막으로 전부 읽은 때 }
 const pointKey = (uid) => `syncPoint:${uid}`;
 
 export async function pendingCount() {
   return db.coupons.where('dirty').equals(1).count();
 }
 
-// 앱 시작·화면 복귀·온라인 복귀 때 서버를 읽을 까닭이 있는지. 쿠폰은 이 폰에 다 있으므로 까닭이 없으면 읽지 않는다.
+async function needsFull(point, now) {
+  if (!point || !(now >= point.fullAt && now - point.fullAt < FULL_EVERY_MS)) return true;
+  return (await db.coupons.count()) === 0;
+}
+
+// 앱 시작·화면 복귀·온라인 복귀 때 동기화할 까닭이 있는지. 쿠폰은 이 폰에 다 있으므로 까닭이 없으면 서버에 가지 않는다.
 export async function needsSync(uid, now = Date.now()) {
-  const point = await getSetting(pointKey(uid), null);
-  if (!point || !(now >= point.readAt && now - point.readAt < READ_EVERY_MS)) return true;
-  if (await pendingCount()) return true;
+  if (await needsFull(await getSetting(pointKey(uid), null), now) || await pendingCount()) return true;
   const coupons = await db.coupons.toArray();
-  if (!coupons.length) return true;
   const images = new Set(await db.images.toCollection().primaryKeys());
   return coupons.some((c) => !c.purged && c.imageId && !images.has(c.imageId)); // 아직 못 받은 사진
 }
 
 // 변경 직후, 직접 동기화를 눌렀을 때, 그리고 needsSync일 때 부른다. 동시에 두 번 돌지 않는다.
-// full: 바뀐 것만이 아니라 서버의 쿠폰을 전부 읽는다(직접 '지금 동기화'를 눌렀을 때).
-export function syncNow(uid, { full = false } = {}) {
+// uploadOnly: 서버 쿠폰을 읽지 않고 못 올린 변경만 올린다. 전부 읽어야 할 때는 이 값과 상관없이 읽는다.
+export function syncNow(uid, { uploadOnly = false } = {}) {
   if (!uid) return Promise.resolve({ skipped: true });
   if (running) return running;
   // 서버 연결이 멈춰도 다음 동기화가 막히지 않게, 오래 걸리면 포기하고 비운다.
@@ -42,7 +43,7 @@ export function syncNow(uid, { full = false } = {}) {
   const timeout = new Promise((_, rej) => {
     timer = setTimeout(() => rej(Object.assign(new Error('timeout'), { code: 'timeout' })), SYNC_TIMEOUT_MS);
   });
-  const p = Promise.race([doSync(uid, full), timeout]).finally(() => {
+  const p = Promise.race([doSync(uid, uploadOnly), timeout]).finally(() => {
     clearTimeout(timer);
     if (running === p) running = null;
   });
@@ -50,14 +51,14 @@ export function syncNow(uid, { full = false } = {}) {
   return p;
 }
 
-async function doSync(uid, wantFull) {
+async function doSync(uid, uploadOnly) {
   const startedAt = Date.now();
   const resets = resetCount;
   const checkReset = () => { if (resets !== resetCount) throw Object.assign(new Error('reset'), { code: 'reset' }); };
   const point = await getSetting(pointKey(uid), null);
-  const sinceFull = point ? startedAt - point.fullAt : null;
-  const full = wantFull || !point || sinceFull >= FULL_EVERY_MS || sinceFull < 0 || (await db.coupons.count()) === 0;
-  const remote = await fb.fetchRemoteCoupons(uid, full ? null : point.at - OVERLAP_MS);
+  const full = await needsFull(point, startedAt);
+  const read = full || !uploadOnly;
+  const remote = read ? await fb.fetchRemoteCoupons(uid, full ? null : point.at - OVERLAP_MS) : [];
   // 정리 표시는 쿠폰을 다 읽은 뒤에 읽는다. 정리하는 폰은 표시를 먼저 올리고 지우므로, 이 순서면 놓치지 않는다.
   const mark = full ? await fb.fetchTidyMark(uid) : null;
   const tidied = mark !== null && (point?.at || 0) - OVERLAP_MS <= mark;
@@ -95,10 +96,10 @@ async function doSync(uid, wantFull) {
   }
 
   // 받은 것을 모두 저장했을 때만 '여기까지 받았음'을 옮긴다
-  if (!failed.length) {
+  if (read && !failed.length) {
     checkReset();
     const at = remote.reduce((m, r) => Math.max(m, r.syncedAt || 0), point?.at || 0);
-    await setSetting(pointKey(uid), { at, readAt: startedAt, fullAt: full ? startedAt : point.fullAt });
+    await setSetting(pointKey(uid), { at, fullAt: full ? startedAt : point.fullAt });
   }
 
   // 이미지: 쿠폰만 있고 이미지가 없는 것을 받는다. 올리기는 동기화가 끝난 뒤 photoStore의 movePhotos가 한다.

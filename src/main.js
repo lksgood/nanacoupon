@@ -198,12 +198,13 @@ function withTimeout(p, ms) {
 }
 // 등록·수정 화면을 동기화가 다시 그리면 적고 있던 글자가 사라진다. 그 화면에는 동기화 표시가 없으니 건너뛴다
 const renderAfterSync = () => { if (state.view?.type !== 'form') render(); };
-// 앱을 열거나 돌아왔을 때. 올릴 것도 받을 까닭도 없으면 서버를 읽지 않고, 못 올린 사진만 이어서 올린다
+// 앱을 열거나 돌아왔을 때. 올릴 것도 받을 까닭도 없으면 서버에 가지 않고, 못 올린 사진만 이어서 올린다
 async function autoSync() {
   if (!state.user) return;
   if (await needsSync(state.user.uid)) await runSync();
   else if (navigator.onLine) await moveToStorage([]);
 }
+// 평소에는 바뀐 쿠폰을 서버에 백업만 하고, manual=true면 다른 기기에서 바뀐 것까지 받는다.
 // manual=true면 결과를 토스트로 알려 준다(설정의 "지금 동기화")
 async function runSync(manual = false) {
   if (!state.user) { if (manual) toast('로그인하면 동기화돼요'); return; }
@@ -216,7 +217,7 @@ async function runSync(manual = false) {
   renderAfterSync();
   let tombstones = [];
   try {
-    const r = await withTimeout(syncNow(state.user.uid, { full: manual }), 60000);
+    const r = await withTimeout(syncNow(state.user.uid, { uploadOnly: !manual }), 60000);
     tombstones = r.tombstones || [];
     state.imagesPending = r.pendingImages || 0;
     if (r.failed?.length) state.syncError = `${r.failed.length}건을 동기화하지 못했어요 (${r.failed[0].error})`;

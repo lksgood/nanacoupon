@@ -33,7 +33,7 @@ const { createCoupon, purgeCoupon, updateCoupon } = await import('../src/lib/cou
 const { clearLocalData, markAllUnsent } = await import('../src/lib/db.js');
 const { movePhotos, photoCounts, storageProblem, forgetStorageProblem, problemText, storageName } = await import('../src/lib/photoStore.js');
 const { tidyTombstones, KEEP_DAYS } = await import('../src/lib/tombstones.js');
-const { syncNow, needsSync, READ_EVERY_MS, setSyncTimeout, OVERLAP_MS, FULL_EVERY_MS } = await import('../src/lib/syncRunner.js');
+const { syncNow, needsSync, setSyncTimeout, OVERLAP_MS, FULL_EVERY_MS } = await import('../src/lib/syncRunner.js');
 
 const blob = (t = 'image/png') => new Blob([new Uint8Array(8)], { type: t });
 const img = () => ({ blob: blob(), thumb: blob('image/jpeg'), mimeType: 'image/png', sizeBytes: 8, width: 1, height: 1, sha256: 'h' + Math.random() });
@@ -299,7 +299,8 @@ const loadPhone = async (rows) => { for (const [i, t] of tables().entries()) { a
 const later = (ms) => { remote.clock += ms; };
 const lastFetch = () => remote.fetches.at(-1);
 const point = async () => (await db.settings.get('syncPoint:u1')).value;
-const expireFull = async () => { const p = await point(); await db.settings.put({ key: 'syncPoint:u1', value: { ...p, fullAt: p.fullAt - FULL_EVERY_MS } }); };
+const expireFull = async () => { const p = (await db.settings.get('syncPoint:u1'))?.value; if (p) await db.settings.put({ key: 'syncPoint:u1', value: { ...p, fullAt: p.fullAt - FULL_EVERY_MS } }); };
+const fullSync = async () => { await expireFull(); return syncNow('u1'); };
 
 describe('바뀐 것만 읽기', () => {
   it('처음에는 전부, 그 뒤에는 바뀐 것만 읽는다(지운 기록도 다시 읽지 않는다)', async () => {
@@ -341,12 +342,12 @@ describe('바뀐 것만 읽기', () => {
     remote.coupons.push({ id: 'old-clock', status: 'active', productName: 'z', createdAt: 5, updatedAt: 5, syncedAt: ++remote.clock });
     expect((await syncNow('u1')).pulled).toBe(1);
   });
-  it('서버 시각이 없는 옛 버전의 변경은 30일에 한 번 또는 직접 동기화할 때 받는다', async () => {
+  it('서버 시각이 없는 옛 버전의 변경은 30일에 한 번 전부 읽을 때 받는다', async () => {
     await createCoupon({ fields: { productName: 'a' } }); await syncNow('u1'); await syncNow('u1');
     const old = (id) => ({ id, status: 'active', productName: id, createdAt: 5, updatedAt: 5 });
     remote.coupons.push(old('o1'));
     expect((await syncNow('u1')).pulled).toBe(0);
-    expect((await syncNow('u1', { full: true })).pulled).toBe(1);
+    expect((await fullSync()).pulled).toBe(1);
     remote.coupons.push(old('o2'));
     expect((await syncNow('u1')).pulled).toBe(0);
     await expireFull();
@@ -396,18 +397,45 @@ describe('바뀐 것만 읽기', () => {
   });
 });
 
-describe('앱을 열 때 서버를 읽을지', () => {
+describe('평소에는 백업만 하기', () => {
   const need = (now) => needsSync('u1', now);
-  it('처음이면 읽고, 동기화한 뒤 바뀐 것이 없으면 하루 동안 읽지 않는다', async () => {
-    expect(await need()).toBe(true);
-    await createCoupon({ fields: { productName: 'a' }, image: photo(1) }); await syncNow('u1');
+  const backup = () => syncNow('u1', { uploadOnly: true });
+  it('바꾼 쿠폰은 서버를 읽지 않고 올린다(등록, 수정, 삭제)', async () => {
+    const a = await createCoupon({ fields: { productName: 'a' }, image: photo(1) }); await backup();
+    expect(remote.fetches).toEqual([{ since: null, n: 0 }]); // 처음 한 번만 읽는다
+    const before = await point();
+    const b = await createCoupon({ fields: { productName: 'b' } }); await backup();
+    await updateCoupon(a.id, { memo: 'm' }); await backup();
+    await purgeCoupon(b.id); await backup();
+    expect(remote.fetches.length).toBe(1);
+    expect(await point()).toEqual(before);
+    expect(remote.coupons.find((c) => c.id === a.id).memo).toBe('m');
+    expect(remote.coupons.find((c) => c.id === b.id).purged).toBe(true);
     expect(await need()).toBe(false);
-    const { readAt } = await point();
-    expect(await need(readAt + READ_EVERY_MS - 1)).toBe(false);
-    expect(await need(readAt + READ_EVERY_MS)).toBe(true);
-    expect(await need(readAt - 1)).toBe(true); // 폰 시계를 뒤로 돌렸다
   });
-  it('못 올린 변경이나 못 받은 사진이 있거나 다른 계정이면 읽는다', async () => {
+  it('백업만 하던 폰을 비우면 전부 불러온다', async () => {
+    const a = await createCoupon({ fields: { productName: 'a' }, image: photo(1) }); await backup();
+    const b = await createCoupon({ fields: { productName: 'b' }, image: photo(2) }); await backup(); await movePhotos('u1');
+    await clearLocalData();
+    expect(await need()).toBe(true);
+    expect(await backup()).toMatchObject({ pulled: 2, pendingImages: 0, failed: [] });
+    expect((await db.coupons.toArray()).map((c) => c.id).sort()).toEqual([a.id, b.id].sort());
+  });
+  it('직접 동기화하면 다른 기기가 올린 것을 받는다', async () => {
+    await createCoupon({ fields: { productName: 'a' } }); await backup();
+    remote.coupons.push({ id: 'n1', status: 'active', createdAt: 5, updatedAt: 5, syncedAt: ++remote.clock });
+    expect((await backup()).pulled).toBe(0);
+    expect((await syncNow('u1')).pulled).toBe(1);
+  });
+  it('바뀐 것이 없으면 30일 동안 서버에 가지 않는다', async () => {
+    expect(await need()).toBe(true);
+    await createCoupon({ fields: { productName: 'a' }, image: photo(1) }); await backup();
+    const { fullAt } = await point();
+    expect(await need(fullAt + FULL_EVERY_MS - 1)).toBe(false);
+    expect(await need(fullAt + FULL_EVERY_MS)).toBe(true);
+    expect(await need(fullAt - 1)).toBe(true); // 폰 시계를 뒤로 돌렸다
+  });
+  it('못 올린 변경이나 못 받은 사진이 있거나 다른 계정이면 동기화한다', async () => {
     const a = await createCoupon({ fields: { productName: 'a' }, image: photo(1) }); await syncNow('u1');
     expect(await needsSync('u2')).toBe(true);
     await updateCoupon(a.id, { memo: 'm' }); expect(await need()).toBe(true);
@@ -425,8 +453,8 @@ describe('앱을 열 때 서버를 읽을지', () => {
 
 describe('오래된 삭제 기록 정리', () => {
   it('전부 읽는 간격이 보관 기간보다 짧다', () => expect(FULL_EVERY_MS).toBeLessThan(KEEP_DAYS * DAY));
-  const sync = async (opt) => { const r = await syncNow('u1', opt); await movePhotos('u1'); return r; };
-  const tidy = async () => tidyTombstones('u1', (await syncNow('u1', { full: true })).tombstones, remote.clock);
+  const sync = async () => { const r = await syncNow('u1'); await movePhotos('u1'); return r; };
+  const tidy = async () => tidyTombstones('u1', (await fullSync()).tombstones, remote.clock);
   // 쿠폰 a, b를 올리고 a를 지운 상태. asleep은 지우기 전에 꺼 둔 폰
   const setup = async () => {
     const a = await createCoupon({ fields: { productName: 'a' }, image: photo(1) });
@@ -446,7 +474,7 @@ describe('오래된 삭제 기록 정리', () => {
     expect(await tidy()).toBe(1);
     expect(remote.coupons.map((c) => c.id)).toEqual([b.id]);
     expect([...remote.storage.keys()].sort()).toEqual([`images:${b.imageId}`, `thumbs:${b.imageId}`]);
-    await sync({ full: true });
+    await expireFull(); await sync();
     expect((await db.coupons.toArray()).map((c) => c.id)).toEqual([b.id]); // 폰의 기록도 없어진다
     expect(remote.coupons.length).toBe(1);
   });
@@ -487,7 +515,7 @@ describe('오래된 삭제 기록 정리', () => {
   it('정리한 적이 없는데 서버에서 사라졌으면 지우지 않고 다시 올린다', async () => {
     const { b } = await setup();
     remote.coupons = []; remote.storage.clear();
-    await sync({ full: true });
+    await expireFull(); await sync();
     expect(remote.coupons.map((c) => c.id)).toEqual([b.id]);
     expect(remote.storage.size).toBe(2);
   });
