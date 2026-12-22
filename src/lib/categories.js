@@ -24,6 +24,12 @@ export function categoryIcon(key) {
   return c ? `<svg class="caticon" viewBox="0 0 48 48" aria-hidden="true">${c.art}</svg>` : '';
 }
 
+// 쿠폰 상세에 보일 카테고리 줄. 없거나 모르는 카테고리면 줄도 없다
+export function categoryLine(key) {
+  const c = categoryOf(key);
+  return c ? `<div class="catline">${categoryIcon(key)}${c.label}</div>` : '';
+}
+
 // 저장할 값 정리: 없는 카테고리는 비우고, 카테고리 없이 아이콘만 켤 수는 없다
 export function pictureFields({ category, useIcon } = {}) {
   const key = categoryOf(category) ? category : '';

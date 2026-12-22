@@ -3,7 +3,7 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import { db } from '../src/lib/db.js';
 import { createCoupon, updateCoupon } from '../src/lib/coupons.js';
 import { toRemote } from '../src/lib/sync.js';
-import { CATEGORIES, categoryOf, categoryIcon, pictureFields, showsIcon, usedCategories } from '../src/lib/categories.js';
+import { CATEGORIES, categoryOf, categoryIcon, categoryLine, pictureFields, showsIcon, usedCategories } from '../src/lib/categories.js';
 
 const img = () => ({ blob: new Blob(['a']), thumb: new Blob(['b']), mimeType: 'image/png', sha256: 'x' });
 
@@ -20,6 +20,19 @@ describe('카테고리 목록', () => {
   });
   it('모르는 값은 null과 빈 그림', () => {
     for (const v of ['', undefined, null, 'toString', '<b>']) { expect(categoryOf(v)).toBeNull(); expect(categoryIcon(v)).toBe(''); }
+  });
+});
+
+describe('쿠폰 상세의 카테고리 줄', () => {
+  it('그림과 이름을 보여 주고 누르는 것이 아니다', () => {
+    CATEGORIES.forEach((c) => {
+      expect(categoryLine(c.key)).toContain('class="caticon"');
+      expect(categoryLine(c.key)).toContain(c.label);
+      expect(categoryLine(c.key)).not.toMatch(/<button|data-action/);
+    });
+  });
+  it('카테고리가 없거나 모르는 값이면 줄이 없다', () => {
+    for (const v of ['', undefined, null, 'new']) expect(categoryLine(v)).toBe('');
   });
 });
 
