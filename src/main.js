@@ -31,7 +31,7 @@ import { findUpdate, applyUpdate, CHECK_EVERY_MS } from './lib/appUpdate.js';
 import { syncNow, needsSync, pendingCount, lastSyncAt } from './lib/syncRunner.js';
 import { tidyServer } from './lib/tombstones.js';
 import { fetchPhoto, movePhotos, stopMovingPhotos, forgetStorageProblem, photoCounts, storageProblem, problemText } from './lib/photoStore.js';
-import { keepViewport } from './lib/viewportKeeper.js';
+import { lockPage, screenReport } from './lib/appShell.js';
 import { suggestProductRegion, findParts, partAt, squareAround } from './lib/product.js';
 import { guardScroll } from './lib/scrollGuard.js';
 
@@ -525,7 +525,7 @@ function settingsHtml() {
       <li class="row"><span>홈 화면 앱으로 실행 중</span><span class="trail">${standalone ? '예' : '아니요'}</span></li></ul>
     <div class="section-footer">앱 아이콘을 지우면 이 폰의 쿠폰도 사라져요. 로그인해 두면 같은 구글 계정으로 다시 불러올 수 있어요.</div>
     ${state.user ? `<div class="section-header">내 데이터</div><ul class="list is-inset"><li class="row clickable" data-action="server-delete"><span style="color:var(--urgent-ink)">서버 데이터 모두 지우기<span class="sub">서버의 쿠폰·이미지를 지우고 로그아웃해요</span></span><span class="trail">${ico('chevron-right', 'ico--sm')}</span></li></ul>` : ''}
-    <div class="section-header">정보</div><ul class="list is-inset"><li class="row"><span><a href="./privacy.html">개인정보 처리방침</a></span></li><li class="row clickable" data-action="notes"><span>버전과 업데이트 노트<span class="sub">빌드 ${esc(__BUILD__)}</span></span><span class="trail">v${esc(__VERSION__)} ${ico('chevron-right', 'ico--sm')}</span></li></ul>`;
+    <div class="section-header">정보</div><ul class="list is-inset"><li class="row"><span><a href="./privacy.html">개인정보 처리방침</a></span></li><li class="row clickable" data-action="notes"><span>버전과 업데이트 노트<span class="sub">빌드 ${esc(__BUILD__)}</span></span><span class="trail">v${esc(__VERSION__)} ${ico('chevron-right', 'ico--sm')}</span></li><li class="row"><span>화면 크기 값<span class="sub" id="screen-report"></span></span></li></ul>`;
 }
 
 /* ---------- 화면: 업데이트 노트 ---------- */
@@ -652,6 +652,9 @@ function tabbarHtml() {
 function centerScreen(inner) {
   $app.innerHTML = `<div class="center-screen">${inner}</div>`;
 }
+// 페이지가 아니라 .screen 칸이 스크롤된다(src/lib/appShell.js)
+function scrollTop() { const el = $app.querySelector(':scope > .screen'); if (el) el.scrollTop = 0; }
+function showScreenReport() { const el = document.getElementById('screen-report'); if (el) el.textContent = screenReport(); }
 let renderSeq = 0;
 let composing = false; let renderAfterCompose = false;
 let sorting = false; // 홈 영역이나 상세의 바코드를 끄는 중
@@ -685,13 +688,20 @@ async function render() {
   else if (state.tab === 'settings') html = settingsHtml();
   else html = homeHtml();
   if (seq !== renderSeq) return; // 더 최근 렌더가 있으면 버린다
-  const keepScroll = window.scrollY;
   const q = document.getElementById('q');
   const hadFocus = q && document.activeElement === q;
   const caret = hadFocus ? q.selectionStart : 0;
-  $app.innerHTML = `<main class="screen ${tabbar ? 'has-tabbar' : ''} ${tabbar && state.update ? 'has-update' : ''}">${html}</main>${tabbar ? `<div class="tabbar-wrap">${updateBarHtml()}${tabbarHtml()}</div>` : ''}`;
+  // 스크롤되는 칸은 그대로 두고 내용만 바꿔서, 다시 그려도 보던 자리와 스크롤이 끊기지 않는다
+  let screen = $app.querySelector(':scope > .screen');
+  if (!screen) { $app.innerHTML = '<main class="screen"></main>'; screen = $app.firstElementChild; }
+  const keepScroll = screen.scrollTop;
+  $app.querySelector(':scope > .tabbar-wrap')?.remove();
+  screen.className = `screen ${tabbar ? 'has-tabbar' : ''} ${tabbar && state.update ? 'has-update' : ''}`;
+  screen.innerHTML = html;
+  if (tabbar) screen.insertAdjacentHTML('afterend', `<div class="tabbar-wrap">${updateBarHtml()}${tabbarHtml()}</div>`);
   if (hadFocus) { const n = document.getElementById('q'); n?.focus(); n?.setSelectionRange(caret, caret); }
-  window.scrollTo(0, keepScroll);
+  screen.scrollTop = keepScroll;
+  showScreenReport();
   hydrateImages($app);
   hydrateBarcode();
   manageWakeLock(v?.type === 'detail');
@@ -827,7 +837,7 @@ async function processFiles(files) {
   if (state.settings.ocrOn) drafts.forEach((d) => { if (d.imageBlob) d.ocr = 'running'; });
   state.view = { type: 'form', queue: drafts, index: 0, draft: drafts[0] };
   render();
-  window.scrollTo(0, 0);
+  scrollTop();
   if (state.settings.ocrOn) runOcr(drafts);
 }
 // 사진 글자를 읽어 비어 있는 칸만 채운다. 사용자가 이미 적은 값은 건드리지 않는다.
@@ -927,7 +937,7 @@ async function saveForm() {
         state.view = { ...v, index: next, draft: v.queue[next] };
         toast('저장했어요');
         await afterChange();
-        window.scrollTo(0, 0);
+        scrollTop();
         return;
       }
       state.view = null;
@@ -1173,13 +1183,13 @@ document.addEventListener('click', async (e) => {
   const id = el.dataset.id;
   if (a === 'scrim') { if (e.target === el) closeOverlay(); return; }
   switch (a) {
-    case 'tab': state.tab = el.dataset.tab; state.view = null; render(); window.scrollTo(0, 0); break;
+    case 'tab': state.tab = el.dataset.tab; state.view = null; render(); scrollTop(); break;
     case 'add': openAddSheet(); break;
     case 'pick': document.getElementById('file').click(); break;
-    case 'manual': closeOverlay(); state.view = { type: 'form', queue: [manualDraft()], index: 0, draft: manualDraft() }; render(); window.scrollTo(0, 0); break;
-    case 'open': state.view = { type: 'detail', id }; render(); window.scrollTo(0, 0); break;
+    case 'manual': closeOverlay(); state.view = { type: 'form', queue: [manualDraft()], index: 0, draft: manualDraft() }; render(); scrollTop(); break;
+    case 'open': state.view = { type: 'detail', id }; render(); scrollTop(); break;
     case 'back': state.view = null; render(); break;
-    case 'notes': state.view = { type: 'notes' }; render(); window.scrollTo(0, 0); break;
+    case 'notes': state.view = { type: 'notes' }; render(); scrollTop(); break;
     case 'clear-q': { const qi = document.getElementById('q'); if (qi) { qi.value = ''; qi.focus(); } applyQuery(''); break; }
     case 'show-all': state.showAll = true; render(); break;
     // 전체는 카테고리까지 풀고, 임박과 카테고리는 다시 누르면 풀린다
@@ -1216,7 +1226,7 @@ document.addEventListener('click', async (e) => {
       const c = state.coupons.find((x) => x.id === id);
       const tu = await thumbUrl(c.imageId);
       state.view = { type: 'form', editId: id, queue: [c], index: 0, draft: { ...c, imageBlob: null, preview: '', hasImage: !!c.imageId, thumbUrl: tu || '' } };
-      render(); window.scrollTo(0, 0); break;
+      render(); scrollTop(); break;
     }
     case 'form-cancel': state.view = state.view.editId ? { type: 'detail', id: state.view.editId } : null; render(); break;
     case 'form-save': saveForm(); break;
@@ -1414,5 +1424,9 @@ async function checkUpdate() {
 }
 
 ['gesturestart', 'gesturechange', 'gestureend'].forEach((t) => document.addEventListener(t, (e) => e.preventDefault()));
-keepViewport({ app: $app, standalone: window.matchMedia('(display-mode: standalone)').matches || !!navigator.standalone });
+lockPage();
+// 화면 크기 값은 지금 상태를 보여 준다. scroll은 위로 전해지지 않아 capture로 받는다
+let reportTimer = 0;
+document.addEventListener('scroll', () => { clearTimeout(reportTimer); reportTimer = setTimeout(showScreenReport, 150); }, { capture: true, passive: true });
+window.addEventListener('resize', showScreenReport);
 boot();
