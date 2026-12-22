@@ -126,6 +126,20 @@ export async function checkAdmin() {
   }
 }
 
+// ---- 업데이트 노트에서 앱 관리자가 고친 것(noteEdits.js) ----
+const noteEditsDoc = () => doc(fs, 'releaseNotes', 'edits');
+export async function fetchNoteEdits() {
+  return (await getDocFromServer(noteEditsDoc())).data()?.items ?? {};
+}
+// 한 버전만 바꾸고, 저장된 뒤의 전체를 돌려준다. 연결이 없으면 나중에 몰래 올라가지 않고 실패한다
+export function saveNoteEdit(version, item) {
+  return runTransaction(fs, async (tx) => {
+    const items = { ...(await tx.get(noteEditsDoc())).data()?.items, [version]: item };
+    tx.set(noteEditsDoc(), { items, updatedAt: serverTimestamp() });
+    return items;
+  });
+}
+
 // ---- 앱 관리자: 사용량(usagePanel.js) ----
 // 서버 함수가 적는 admin/{name} 문서를 보고 있는다. 화면을 연 동안만 쓴다. 문서가 없으면 null
 export function watchAdminDoc(name, onData, onError) {
