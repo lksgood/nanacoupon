@@ -472,7 +472,7 @@ function homeHtml() {
 function emptyHtml(searching, total, cat) {
   if (searching) return `<div class="empty"><div class="t-title3">찾는 쿠폰이 없어요</div><div class="t-footnote">다른 이름으로 찾아 보세요.</div></div>`;
   if (total) return `<div class="empty"><div class="t-title3">임박한 쿠폰이 없어요</div><div class="t-footnote">${state.settings.threshold}일 안에 끝나는 ${cat ? `${categoryOf(cat).label} ` : ''}쿠폰이 없어요.</div></div>`;
-  return `<div class="empty">${ico('gift')}<div class="t-title3">아직 쿠폰이 없어요</div><div class="t-footnote">아래 "쿠폰" 탭에서 캡처한 쿠폰을 골라 보세요.</div></div>`;
+  return `<div class="empty">${ico('gift')}<div class="t-title3">아직 쿠폰이 없어요</div><div class="t-footnote">아래 "추가"를 눌러 캡처한 쿠폰을 골라 보세요.</div></div>`;
 }
 
 /* ---------- 화면: 휴지통 ---------- */
@@ -779,7 +779,7 @@ function formHtml(v) {
 function tabbarHtml() {
   const trashN = state.coupons.filter((c) => c.status === 'trashed').length;
   const tab = (id, icon, label, badge = 0, add = false) => `<button class="tab" ${state.tab === id && !add ? 'aria-current="page"' : ''} data-action="${add ? 'add' : 'tab'}" data-tab="${id}" ${add ? 'aria-label="쿠폰 추가"' : ''}><span class="pip">${ico(icon)}${badge ? `<span class="badge">${badge}</span>` : ''}</span>${label}</button>`;
-  return `<nav class="tabbar" aria-label="메뉴">${tab('home', 'home', '홈')}${tab('add', 'ticket-plus', '쿠폰', 0, true)}${tab('trash', 'trash', '휴지통', trashN)}${tab('settings', 'settings', '설정')}</nav>`;
+  return `<nav class="tabbar" aria-label="메뉴">${tab('home', 'home', '홈')}${tab('add', 'ticket-plus', '추가', 0, true)}${tab('trash', 'trash', '휴지통', trashN)}${tab('settings', 'settings', '설정')}</nav>`;
 }
 function centerScreen(inner) {
   $app.innerHTML = `<div class="center-screen">${inner}</div>`;
