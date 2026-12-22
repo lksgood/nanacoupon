@@ -31,7 +31,7 @@ a{color:var(--link)}
 .banner .t-footnote{margin-top:4px}
 .overlay-scrim{position:fixed;inset:0;background:var(--scrim);z-index:50;display:flex;align-items:flex-end;justify-content:center}
 .overlay-scrim.center{align-items:center}
-.overlay-scrim .sheet{width:100%;max-width:560px;padding-bottom:calc(var(--sp-24) + var(--safe-bottom))}
+.overlay-scrim .sheet{width:100%;max-width:560px;max-height:calc(100% - var(--safe-top));overflow-y:auto;overscroll-behavior:contain;padding-bottom:calc(var(--sp-24) + var(--safe-bottom))}
 .viewer{position:fixed;inset:0;background:#111;z-index:60;display:flex;flex-direction:column}
 .viewer .vbar{display:flex;justify-content:flex-end;padding:calc(var(--safe-top) + 8px) 12px 8px}
 .viewer img{flex:1;min-height:0;object-fit:contain;width:100%}
@@ -78,6 +78,8 @@ input[type=date]{min-height:30px;font:400 16px var(--font-body)}
 
 .prodpick{width:64px;height:64px;flex:none;border:var(--outline);border-radius:var(--r-md);overflow:hidden;background:#fff}
 .prodpick img{width:100%;height:100%;object-fit:cover;display:block}
+/* 전체 화면은 밀어도 뒤 페이지가 움직이지 않는다. 나머지 창은 src/lib/scrollGuard.js가 막는다 */
+.viewer,.bcfull,#lock{touch-action:none}
 .cropper{background:#111}
 .cropstage{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;padding:8px;overflow:hidden}
 .cropwrap{position:relative;max-width:100%;max-height:100%;touch-action:none;line-height:0}
@@ -112,7 +114,7 @@ input[type=date]{min-height:30px;font:400 16px var(--font-body)}
 .barcode-img{cursor:zoom-in}
 
 /* 앱 잠금: 화면을 꽉 채우고 안내와 숫자판을 가운데 모아요. 누르는 즉시 반응하도록 transition 없음 */
-#lock{position:fixed;inset:0;z-index:200;background:var(--bg,#F0E8FF);display:flex;justify-content:center;overflow:hidden;touch-action:manipulation;-webkit-user-select:none;user-select:none}
+#lock{position:fixed;inset:0;z-index:200;background:var(--bg,#F0E8FF);display:flex;justify-content:center;overflow:hidden;-webkit-user-select:none;user-select:none}
 #lock[hidden]{display:none}
 .lockbox{width:100%;max-width:520px;height:100%;padding:calc(var(--safe-top) + 16px) 24px calc(16px + var(--safe-bottom));display:flex;flex-direction:column;align-items:center;justify-content:center;gap:clamp(16px,5vh,44px);text-align:center}
 .lk-head{display:flex;flex-direction:column;align-items:center;gap:12px;flex:none}
