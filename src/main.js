@@ -12,7 +12,7 @@ import {
   boxColorFor, compareByExpiry, matchesQuery, isExpiring, parseThreshold, THRESHOLD_MIN, THRESHOLD_MAX, createCoupon, updateCoupon,
   trashCoupon, restoreCoupon, purgeCoupon, purgeExpiredTrash, listCoupons,
 } from './lib/coupons.js';
-import { daysLeft, urgency, formatDday, formatExpiry, formatDay, hourLabel, trashDaysLeft, isValidDateStr, parseLooseDate } from './lib/dates.js';
+import { daysLeft, urgency, formatDday, formatDate, formatExpiry, formatDay, hourLabel, trashDaysLeft, isValidDateStr, parseLooseDate } from './lib/dates.js';
 import { CATEGORIES, categoryOf, categoryIcon, pictureFields, showsIcon, usedCategories } from './lib/categories.js';
 import { normalizeOrder, moveSection } from './lib/homeOrder.js';
 import { attachSectionDrag } from './lib/sectionDrag.js';
@@ -69,6 +69,7 @@ const state = {
 };
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const BUILD_LABEL = `${formatDate(__BUILD__.slice(0, 10))}${__BUILD__.slice(10)}`;
 const ico = (name, cls = '') => `<svg class="ico ${cls}" aria-hidden="true"><use href="#i-${name}"/></svg>`;
 
 function toast(msg) {
@@ -465,7 +466,7 @@ function homeHtml() {
   const q = state.query;
   return `<div class="navbar is-large"><span class="nb-title">나나쿠폰</span></div>
     ${installBanner()}
-    <div class="pad"><label class="searchbar">${ico('search', 'ico--sm')}<input id="q" type="search" placeholder="쿠폰 이름, 업체명으로 찾기" aria-label="쿠폰 검색" value="${esc(q)}" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="search"><button class="btn btn-plain${q ? '' : ' hidden'}" id="q-clear" data-action="clear-q" aria-label="지우기" style="min-height:32px">${ico('close', 'ico--sm')}</button></label></div>
+    <div class="pad"><label class="searchbar">${ico('search', 'ico--sm')}<input id="q" type="search" placeholder="쿠폰 이름, 업체명으로 찾기" aria-label="쿠폰 검색" value="${esc(q)}" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="search"><button class="btn btn-plain${q ? '' : ' hidden'}" id="q-clear" data-action="clear-q" aria-label="지우기" style="min-width:44px;margin-right:-8px">${ico('close', 'ico--sm')}</button></label></div>
     <div id="homebody">${homeBodyHtml()}</div>`;
 }
 function emptyHtml(searching, total, cat) {
@@ -479,11 +480,10 @@ function trashHtml() {
   const rows = state.coupons.filter((c) => c.status === 'trashed').sort((a, b) => b.trashedAt - a.trashedAt);
   const body = rows.length ? `<ul class="list is-inset">${rows.map((c) => {
     const used = c.trashReason === 'used';
-    const exp = isValidDateStr(c.expiryDate) ? `유효기간 <span class="nw">${formatExpiry(c.expiryDate).replace('까지', '')}</span>` : '유효기간 없음';
-    return `<li class="row"><span style="min-width:0;flex:1"><span style="display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(c.productName)}</span>
+    return `<li class="row trash-row"><span class="what"><span style="display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(c.productName)}</span>
       <span class="sub"><span class="tbadge ${used ? 'is-used' : 'is-del'}">${ico(used ? 'check' : 'trash', 'ico--sm')}${used ? '사용 완료' : '삭제'}</span> <span class="nw">${formatDay(c.trashedAt)}</span></span>
-      <span class="sub">${exp} · <span class="nw">${trashDaysLeft(c.trashedAt)}일 뒤 삭제</span></span></span>
-      <span class="trail"><button class="btn btn-sm btn-bordered" data-action="restore" data-id="${esc(c.id)}">되돌리기</button><button class="btn btn-icon btn-destructive" style="width:34px;min-width:34px;min-height:34px" data-action="purge" data-id="${esc(c.id)}" aria-label="바로 지우기">${ico('trash', 'ico--sm')}</button></span></li>`; }).join('')}</ul>
+      <span class="sub"><span class="nw">${formatExpiry(c.expiryDate)}</span></span><span class="sub">${trashDaysLeft(c.trashedAt)}일 뒤 삭제</span></span>
+      <span class="trail"><button class="btn btn-sm btn-bordered" data-action="restore" data-id="${esc(c.id)}">되돌리기</button><button class="btn btn-icon btn-destructive" data-action="purge" data-id="${esc(c.id)}" aria-label="바로 지우기">${ico('trash', 'ico--sm')}</button></span></li>`; }).join('')}</ul>
     <div class="section-footer">휴지통에 넣고 30일이 지나면 저절로 지워져요.</div>`
     : `<div class="empty">${ico('trash')}<div class="t-title3">휴지통이 비어 있어요</div><div class="t-footnote">사용 완료하거나 삭제한 쿠폰이 여기로 와요.</div></div>`;
   return `<div class="navbar is-large"><span class="nb-title">휴지통</span></div>${body}`;
@@ -539,7 +539,7 @@ function photoRow() {
 }
 // 앱 관리자에게만 보이는 화면. 설정 맨 아래 '앱 관리자'를 누르면 열린다. 항목을 더할 때는 ADMIN_TABS와 adminHtml에 넣고, 서버를 쓰는 기능을 더할 때는 firestore.rules에서도 isAdmin()으로 막는다
 function adminSection() {
-  return `<ul class="list is-inset mt"><li class="row clickable" role="button" data-action="admin"><span>앱 관리자<span class="sub">사용량, 화면 크기 값</span></span><span class="trail">${ico('chevron-right', 'ico--sm')}</span></li></ul>`;
+  return `<ul class="list is-inset is-apart"><li class="row clickable" role="button" data-action="admin"><span>앱 관리자<span class="sub">사용량, 화면 크기 값</span></span><span class="trail">${ico('chevron-right', 'ico--sm')}</span></li></ul>`;
 }
 const ADMIN_TABS = [['usage', '사용량'], ['screen', '화면 크기 값']];
 function adminHtml() {
@@ -558,7 +558,7 @@ function settingsHtml() {
   const account = !fb.firebaseConfigured
     ? `<li class="row"><span>동기화<span class="sub">서버 설정이 아직 없어요. 이 폰에만 저장돼요.</span></span></li>`
     : state.user
-      ? `<li class="row clickable" role="button" data-action="account"><span>${esc(state.user.email)}<span class="sub">${state.syncing ? '동기화 중…' : state.syncError ? esc(state.syncError) : state.lastSync ? '마지막 동기화 ' + new Date(state.lastSync).toLocaleString('ko-KR') : '아직 동기화 전'}</span></span><span class="trail">${ico('chevron-right', 'ico--sm')}</span></li>
+      ? `<li class="row clickable" role="button" data-action="account"><span>${esc(state.user.email)}<span class="sub">${state.syncing ? '동기화 중…' : state.syncError ? esc(state.syncError) : state.lastSync ? `마지막 동기화 <span class="nw">${formatDay(state.lastSync)}</span> <span class="nw">${new Date(state.lastSync).toLocaleTimeString('ko-KR', { hour: 'numeric', minute: '2-digit' })}</span>` : '아직 동기화 전'}</span></span><span class="trail">${ico('chevron-right', 'ico--sm')}</span></li>
          <li class="row"><span>아직 올리지 않은 변경</span><span class="trail">${state.pending}건</span></li>
          ${state.imagesPending ? `<li class="row"><span>이미지를 아직 못 받은 쿠폰<span class="sub">다른 폰에서 올리면 받아져요. 필요 없으면 지워도 돼요.</span></span><span class="trail">${state.imagesPending}개</span></li>` : ''}
          ${photoRow()}
@@ -566,7 +566,7 @@ function settingsHtml() {
       : `<li class="row clickable" data-action="login"><span>구글로 로그인</span><span class="trail">${ico('chevron-right', 'ico--sm')}</span></li>`;
   const used = state.usage ? `${(state.usage.usage / 1048576).toFixed(1)}MB / ${(state.usage.quota / 1048576).toFixed(0)}MB` : '확인 중';
   return `<div class="navbar is-large"><span class="nb-title">설정</span></div>
-    <ul class="list is-inset"><li class="row clickable" data-action="notes"><span>버전과 업데이트 노트<span class="sub">빌드 ${esc(__BUILD__)}</span></span><span class="trail">v${esc(__VERSION__)} ${ico('chevron-right', 'ico--sm')}</span></li></ul>
+    <ul class="list is-inset"><li class="row clickable" data-action="notes"><span>버전과 업데이트 노트<span class="sub">빌드 ${esc(BUILD_LABEL)}</span></span><span class="trail">v${esc(__VERSION__)} ${ico('chevron-right', 'ico--sm')}</span></li></ul>
     <div class="section-header">계정</div><ul class="list is-inset">${account}</ul>
     <div class="section-header">만료 임박</div><ul class="list is-inset"><li class="row"><span>임박 기준</span><span class="trail"><div class="stepper"><button data-action="thr" data-d="-1" aria-label="빼기">${ico('minus', 'ico--sm')}</button><button class="val" data-action="thr-input" aria-label="임박 기준 ${s.threshold}일, 눌러서 직접 입력">${s.threshold}일</button><button data-action="thr" data-d="1" aria-label="더하기">${ico('plus', 'ico--sm')}</button></div></span></li></ul>
     <div class="section-header">홈 화면</div><ul class="list is-inset">${toggleRow('showFav', '즐겨찾기 보이기', s.showFav)}${toggleRow('showExp', '만료 임박 보이기', s.showExp)}</ul>
@@ -583,16 +583,16 @@ function settingsHtml() {
       <li class="row"><span>사용량</span><span class="trail">${used}</span></li>
       <li class="row"><span>홈 화면 앱으로 실행 중</span><span class="trail">${standalone ? '예' : '아니요'}</span></li></ul>
     <div class="section-footer">앱 아이콘을 지우면 이 폰의 쿠폰도 사라져요. 로그인해 두면 같은 구글 계정으로 다시 불러올 수 있어요.</div>
-    <div class="section-header">정보</div><ul class="list is-inset"><li class="row"><span><a href="./privacy.html">개인정보 처리방침</a></span></li></ul>
+    <div class="section-header">정보</div><ul class="list is-inset"><li class="row is-link"><a href="./privacy.html"><span>개인정보 처리방침</span><span class="trail">${ico('chevron-right', 'ico--sm')}</span></a></li></ul>
     ${state.admin ? adminSection() : ''}`;
 }
 
 /* ---------- 화면: 업데이트 노트 ---------- */
 function notesHtml() {
-  const items = mergeNotes(releases, state.noteEdits).map((r) => `<div class="section-header"><span>v${esc(r.version)}${r.version === __VERSION__ ? ' · 현재 버전' : ''} <small>${esc(r.date)}</small></span>${state.admin ? `<button class="btn btn-bordered btn-sm" data-action="note-edit" data-v="${esc(r.version)}" aria-label="v${esc(r.version)} 수정">수정</button>` : ''}</div>
+  const items = mergeNotes(releases, state.noteEdits).map((r) => `<div class="section-header"><span>v${esc(r.version)}${r.version === __VERSION__ ? ' · 현재 버전' : ''} <small class="nw">${esc(formatDate(r.date))}</small></span>${state.admin ? `<button class="btn btn-bordered btn-sm" data-action="note-edit" data-v="${esc(r.version)}" aria-label="v${esc(r.version)} 수정">수정</button>` : ''}</div>
     <ul class="list is-inset"><li class="row"><span><b>${esc(r.title)}</b>${r.changes.map((c) => `<span class="sub">· ${esc(c)}</span>`).join('')}</span></li></ul>`).join('');
   return `<div class="navbar"><button class="btn btn-icon" data-action="back" aria-label="뒤로">${ico('back')}</button><span class="nb-title">업데이트 노트</span></div>
-    <div class="section-footer">현재 버전 v${esc(__VERSION__)} · 빌드 ${esc(__BUILD__)}</div>
+    <div class="section-footer">현재 버전 v${esc(__VERSION__)} · 빌드 ${esc(BUILD_LABEL)}</div>
     ${state.admin ? '<div class="pad"><button class="btn btn-bordered btn-block" data-action="note-add">새 버전 추가</button></div>' : ''}${items || '<div class="empty"><div class="t-title3">기록이 아직 없어요</div></div>'}`;
 }
 const redrawNotes = () => { if (state.view?.type === 'notes') render(); };
@@ -674,7 +674,7 @@ async function detailHtml(id) {
   if (!c) return `<div class="empty"><div class="t-title3">쿠폰을 찾을 수 없어요</div><button class="btn btn-bordered" data-action="back">돌아가기</button></div>`;
   const { u, label } = couponMeta(c);
   const trashed = c.status === 'trashed';
-  const badge = u === 'none' ? '' : `<span class="dday is-${u}" style="font-size:15px;padding:3px 11px;border-width:2px">${esc(label)}</span>`;
+  const badge = u === 'none' ? '' : `<span class="dday is-${u}" style="font-size:var(--fs-sub);padding:4px 11px 2px;border-width:2px">${esc(label)}</span>`;
   const barcodeBlock = (c.barcodeRegion || c.displayMode === 'full') && c.imageId
     ? `<img class="barcode-img" data-action="barcode-full" data-id="${esc(c.id)}" data-barcode="${esc(c.imageId)}" ${barcodeCache.get(barcodeKey(c)) ? `src="${barcodeCache.get(barcodeKey(c))}"` : ''} alt="쿠폰 바코드">`
     : c.barcodeValue ? '' : `<div class="t-footnote">바코드 이미지가 없어요. 번호만 있어요.</div>`;
@@ -730,7 +730,7 @@ function followShop(v, d) {
 function pickCategory(value) {
   return new Promise((resolve) => {
     $overlay.innerHTML = `<div class="overlay-scrim"><div class="sheet" role="dialog" aria-modal="true" aria-label="카테고리 고르기"><div class="grabber"></div><div class="sh-title">카테고리 고르기</div>
-      <div class="catgrid" role="radiogroup" aria-label="카테고리">${CATEGORIES.map((c) => `<button class="cat" role="radio" aria-checked="${c.key === value}" data-k="${c.key}">${categoryIcon(c.key)}${c.label}</button>`).join('')}</div>
+      <div class="catgrid" role="radiogroup" aria-label="카테고리">${CATEGORIES.map((c) => `<button class="cat" role="radio" aria-checked="${c.key === value}" data-k="${c.key}">${categoryIcon(c.key)}<span>${c.label.replace('·', '·<wbr>')}</span></button>`).join('')}</div>
       <div class="row-gap mt"><button class="btn btn-bordered" data-c="cancel">취소</button>${categoryOf(value) ? '<button class="btn btn-bordered" data-k="">카테고리 없음</button>' : ''}</div></div></div>`;
     $overlay.onclick = (e) => {
       const b = e.target.closest('[data-k],[data-c]');
@@ -1123,7 +1123,7 @@ function pickSquare(blob, initial, barcodeRegion = null) {
     let y = Math.min(Math.max(0, initial?.y ?? 0), H - side);
     $overlay.innerHTML = `<div class="viewer cropper"><div class="vbar" style="justify-content:space-between"><button class="btn btn-plain" style="color:#fff" data-c="cancel">취소</button><span class="t-headline" style="color:#fff;align-self:center">상품 부분 고르기</span><button class="btn btn-plain" style="color:#fff" data-c="ok">적용</button></div>
       <div class="cropstage"><div class="cropwrap"><img src="${url}" alt="쿠폰 원본" draggable="false"><div class="cropbox" aria-label="상품 이미지 영역"><i class="chd" data-h="nw"></i><i class="chd" data-h="ne"></i><i class="chd" data-h="sw"></i><i class="chd" data-h="se"></i></div></div></div>
-      <div class="cropctl"><span role="status" style="color:#fff;font:400 15px var(--font-body);word-break:keep-all">${CROP_HINT}</span></div></div>`;
+      <div class="cropctl"><span role="status" style="color:#fff;font:400 var(--fs-sub) var(--font-body)">${CROP_HINT}</span></div></div>`;
     document.activeElement?.blur?.(); // 입력하다 눌렀으면 키보드를 닫는다. 열려 있으면 화면이 밀린 채 뜬다
     const wrap = $overlay.querySelector('.cropwrap');
     const box = $overlay.querySelector('.cropbox');

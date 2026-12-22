@@ -50,10 +50,15 @@ export function formatDay(ts) {
   return `${d.getFullYear()}.${pad(d.getMonth() + 1)}.${pad(d.getDate())} (${DOW[d.getDay()]})`;
 }
 
+// 'YYYY-MM-DD'를 같은 모양으로. 날짜가 아니면 받은 글자 그대로
+export function formatDate(s) {
+  if (!isValidDateStr(s)) return String(s ?? '');
+  const [y, m, d] = s.split('-').map(Number);
+  return formatDay(new Date(y, m - 1, d).getTime());
+}
+
 export function formatExpiry(expiry) {
-  if (!isValidDateStr(expiry)) return '기한 없음';
-  const [y, m, d] = expiry.split('-').map(Number);
-  return `${formatDay(new Date(y, m - 1, d).getTime())}까지`;
+  return isValidDateStr(expiry) ? `${formatDate(expiry)}까지` : '기한 없음';
 }
 
 // 휴지통: 보낸 뒤 30일이 지나면 영구 삭제 대상. 남은 일수(올림).
