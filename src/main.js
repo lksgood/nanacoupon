@@ -12,6 +12,7 @@ import {
   trashCoupon, restoreCoupon, purgeCoupon, purgeExpiredTrash, listCoupons,
 } from './lib/coupons.js';
 import { daysLeft, urgency, formatDday, formatExpiry, formatShort, formatMonthDay, trashDaysLeft, isValidDateStr, parseLooseDate } from './lib/dates.js';
+import { CATEGORIES, categoryOf, categoryIcon, pictureFields, showsIcon, usedCategories } from './lib/categories.js';
 import { normalizeOrder, moveSection } from './lib/homeOrder.js';
 import { attachSectionDrag } from './lib/sectionDrag.js';
 import { DETAIL_BLOCKS, barcodeIndex, afterFor, normalizeAfter } from './lib/detailLayout.js';
@@ -36,6 +37,7 @@ const state = {
   view: null, // { type:'detail', id } | { type:'form', draft, queue, index }
   query: '',
   filter: 'all',
+  category: '', // 홈에서 골라 보는 카테고리. 비면 모두
   coupons: [],
   settings: { threshold: 7, showFav: true, showExp: true, homeOrder: normalizeOrder(null), barcodeAfter: normalizeAfter(null) },
   user: null,
@@ -189,6 +191,8 @@ function scheduleSync() {
 function withTimeout(p, ms) {
   return Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(Object.assign(new Error('timeout'), { code: 'timeout' })), ms))]);
 }
+// 등록·수정 화면을 동기화가 다시 그리면 적고 있던 글자가 사라진다. 그 화면에는 동기화 표시가 없으니 건너뛴다
+const renderAfterSync = () => { if (state.view?.type !== 'form') render(); };
 // manual=true면 결과를 토스트로 알려 준다(설정의 "지금 동기화")
 async function runSync(manual = false) {
   if (!state.user) { if (manual) toast('로그인하면 동기화돼요'); return; }
@@ -198,7 +202,7 @@ async function runSync(manual = false) {
   state.syncError = '';
   const hadNone = (await db.coupons.count()) === 0; // 새로 설치했거나 비운 폰이면 끝난 뒤 불러온 결과를 알려 준다
   if (manual) toast('동기화 중…');
-  render();
+  renderAfterSync();
   try {
     const r = await withTimeout(syncNow(state.user.uid), 60000);
     state.imagesPending = r.pendingImages || 0;
@@ -218,7 +222,7 @@ async function runSync(manual = false) {
   state.syncing = false;
   state.lastSync = await lastSyncAt();
   await reload();
-  render();
+  renderAfterSync();
 }
 
 /* ---------- 도우미 ---------- */
@@ -296,7 +300,9 @@ function ddayPill(c) {
   const { u, label } = couponMeta(c);
   return u === 'none' ? '' : `<span class="dday is-${u === 'expired' ? 'expired' : u}">${esc(label)}</span>`;
 }
+// 목록에 보일 그림: 고른 아이콘이나 상품 사진
 function thumbImg(c, cls = '') {
+  if (showsIcon(c)) return categoryIcon(c.category);
   return c.imageId ? `<img class="${cls}" data-thumb="${esc(c.imageId)}" alt="" draggable="false">` : `<div class="img-slot">${ico('gift', 'ico--lg')}</div>`;
 }
 
@@ -317,7 +323,7 @@ function ticketHtml(c) {
   const { d, u } = couponMeta(c);
   return `<button class="ticket ${u === 'urgent' ? 'is-urgent' : ''}" data-action="open" data-id="${esc(c.id)}">
     <span class="stub">${d === 0 ? '<b>오늘</b>끝나요' : `<b>${d}일</b>남았어요`}</span>
-    <span class="main"><span class="pic">${thumbImg(c)}</span>
+    <span class="main"><span class="pic${showsIcon(c) ? ` is-icon box-${boxColorFor(c.id)}` : ''}">${thumbImg(c)}</span>
       <span class="txt"><span class="brand">${esc(c.issuer)}</span><span class="name">${esc(c.productName)}</span><span class="date">${esc(formatShort(c.expiryDate))}</span></span></span></button>`;
 }
 function expiringHtml(items, next) {
@@ -348,6 +354,9 @@ function homeBodyHtml() {
   const favs = active.filter((c) => c.isFavorite);
   let list = active.filter((c) => matchesQuery(c, q));
   if (state.filter === 'soon') list = list.filter((c) => isExpiring(c, s.threshold));
+  const cats = usedCategories(active);
+  const cat = cats.some((x) => x.key === state.category) ? state.category : ''; // 마지막 쿠폰을 쓰면 고른 카테고리도 풀린다
+  if (cat) list = list.filter((c) => c.category === cat);
 
   const shown = {
     fav: s.showFav && favs.length > 0 && !searching,
@@ -359,8 +368,9 @@ function homeBodyHtml() {
   const parts = {
     fav: () => ({ aside: '만료 임박순', body: `<div class="scrollrow inset">${favs.map(giftboxHtml).join('')}</div>` }),
     exp: () => ({ aside: expiring.length ? `${expiring.length}개` : '', body: expiringHtml(expiring, active.find((c) => daysLeft(c.expiryDate) >= 0 && c.expiryDate)) }),
-    all: () => ({ aside: `${list.length}개`, body: `<div class="pad"><div class="segmented" role="tablist"><button class="seg" role="tab" data-action="filter" data-f="all" aria-selected="${state.filter === 'all'}">전체</button><button class="seg" role="tab" data-action="filter" data-f="soon" aria-selected="${state.filter === 'soon'}">임박</button></div></div>
-    <div class="pad mt stack">${list.length ? (cut ? list.slice(0, ALL_PREVIEW) : list).map(couponBoxHtml).join('') : emptyHtml(searching, active.length)}${cut ? `<button class="btn btn-bordered btn-block" data-action="show-all">${list.length}개 모두 보기</button>` : ''}</div>` }),
+    all: () => ({ aside: `${list.length}개`, body: `<div class="pad"><div class="segmented" role="tablist"><button class="seg" role="tab" data-action="filter" data-f="all" aria-selected="${state.filter === 'all' && !cat}">전체</button><button class="seg" role="tab" data-action="filter" data-f="soon" aria-selected="${state.filter === 'soon'}">임박</button></div></div>${cats.length ? `
+    <div class="catchips" role="group" aria-label="카테고리로 골라 보기">${cats.map((x) => `<button class="catchip" data-action="cat" data-k="${x.key}" aria-pressed="${x.key === cat}">${categoryIcon(x.key)}${x.label}</button>`).join('')}</div>` : ''}
+    <div class="pad mt stack">${list.length ? (cut ? list.slice(0, ALL_PREVIEW) : list).map(couponBoxHtml).join('') : emptyHtml(searching, active.length, cat)}${cut ? `<button class="btn btn-bordered btn-block" data-action="show-all">${list.length}개 모두 보기</button>` : ''}</div>` }),
   };
   const syncNote = state.user && (state.syncError || state.pending)
     ? `<div class="t-caption1 pad" style="margin-top:6px">${state.syncError ? ico('alert', 'ico--sm') + ' 동기화 필요' : `올리지 않은 변경 ${state.pending}건`}</div>` : '';
@@ -373,9 +383,9 @@ function homeHtml() {
     <div class="pad"><label class="searchbar">${ico('search', 'ico--sm')}<input id="q" type="search" placeholder="쿠폰 이름, 가게 이름으로 찾기" aria-label="쿠폰 검색" value="${esc(q)}" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="search"><button class="btn btn-plain${q ? '' : ' hidden'}" id="q-clear" data-action="clear-q" aria-label="지우기" style="min-height:32px">${ico('close', 'ico--sm')}</button></label></div>
     <div id="homebody">${homeBodyHtml()}</div>`;
 }
-function emptyHtml(searching, total) {
+function emptyHtml(searching, total, cat) {
   if (searching) return `<div class="empty"><div class="t-title3">찾는 쿠폰이 없어요</div><div class="t-footnote">다른 이름으로 찾아 보세요.</div></div>`;
-  if (total) return `<div class="empty"><div class="t-title3">임박한 쿠폰이 없어요</div><div class="t-footnote">${state.settings.threshold}일 안에 끝나는 쿠폰이 없어요.</div></div>`;
+  if (total) return `<div class="empty"><div class="t-title3">임박한 쿠폰이 없어요</div><div class="t-footnote">${state.settings.threshold}일 안에 끝나는 ${cat ? `${categoryOf(cat).label} ` : ''}쿠폰이 없어요.</div></div>`;
   return `<div class="empty">${ico('gift')}<div class="t-title3">아직 쿠폰이 없어요</div><div class="t-footnote">아래 "쿠폰" 탭에서 캡처한 쿠폰을 골라 보세요.</div></div>`;
 }
 
@@ -487,7 +497,7 @@ async function detailHtml(id) {
   const box = `barcode-box box-${boxColorFor(c.id)}`;
   // 바코드를 뺀 나머지 칸. 바코드는 이 폰에 저장한 자리(barcodeAfter)에 끼워 넣는다
   const blocks = {
-    info: `<div class="dblock ${box}" data-block="info"><div class="lid">${c.imageId ? `<div class="prod"><img data-thumb="${esc(c.imageId)}" alt=""></div>` : ''}
+    info: `<div class="dblock ${box}" data-block="info"><div class="lid">${c.imageId || showsIcon(c) ? `<div class="prod">${thumbImg(c)}</div>` : ''}
         <div class="t-footnote" style="color:var(--on-box)">${esc(c.issuer)}</div><div class="t-title1 name">${esc(c.productName)}</div>
         <div style="display:flex;align-items:center;gap:8px;margin-top:8px">${badge}<span class="t-subheadline" style="color:var(--on-box)">${esc(formatExpiry(c.expiryDate))}</span></div></div></div>`,
     amount: c.amount && `<div class="dblock card" data-block="amount"><div class="t-caption1">금액·내용</div><div class="t-headline">${esc(c.amount)}</div></div>`,
@@ -509,6 +519,43 @@ async function detailHtml(id) {
 }
 
 /* ---------- 화면: 등록·수정 폼 ---------- */
+// 목록에 보일 그림: 상품 사진과 카테고리 아이콘 중 하나
+function pictureCard(d) {
+  const icon = showsIcon({ ...d, imageId: true });
+  const seg = (key, label, on) => `<button class="seg" role="radio" data-action="picture" data-k="${key}" aria-checked="${on}">${label}</button>`;
+  return `<div class="card stack"><div class="picrow"><div class="prodpick${icon ? ' is-icon' : ''}">${icon ? categoryIcon(d.category) : d.thumbUrl ? `<img src="${d.thumbUrl}" alt="상품 사진">` : ''}</div>
+      <div class="picside"><div class="t-headline" id="pic-lbl">목록에 보일 그림</div><div class="picseg" role="radiogroup" aria-labelledby="pic-lbl">${seg('photo', '사진', !icon)}${seg('icon', '아이콘', icon)}</div></div></div>
+    ${icon ? '' : '<button class="btn btn-bordered btn-block" data-action="crop">상품 부분 고르기</button>'}</div>`;
+}
+function categoryField(d) {
+  const c = categoryOf(d.category);
+  return `<div class="field"><span class="lbl" id="cat-lbl">카테고리</span><button class="textfield catfield" data-action="category" aria-labelledby="cat-lbl cat-val">${categoryIcon(d.category)}<span id="cat-val"${c ? '' : ' class="is-empty"'}>${c ? c.label : '고르지 않아도 돼요'}</span>${ico('chevron-right', 'ico--sm')}</button></div>`;
+}
+// 카테고리 고르기. 고른 key, 없음이면 '', 취소하면 undefined
+function pickCategory(value) {
+  return new Promise((resolve) => {
+    $overlay.innerHTML = `<div class="overlay-scrim"><div class="sheet" role="dialog" aria-modal="true" aria-label="카테고리 고르기"><div class="grabber"></div><div class="sh-title">카테고리 고르기</div>
+      <div class="catgrid" role="radiogroup" aria-label="카테고리">${CATEGORIES.map((c) => `<button class="cat" role="radio" aria-checked="${c.key === value}" data-k="${c.key}">${categoryIcon(c.key)}${c.label}</button>`).join('')}</div>
+      <div class="row-gap mt"><button class="btn btn-bordered" data-c="cancel">취소</button>${categoryOf(value) ? '<button class="btn btn-bordered" data-k="">카테고리 없음</button>' : ''}</div></div></div>`;
+    $overlay.onclick = (e) => {
+      const b = e.target.closest('[data-k],[data-c]');
+      if (!b && e.target.closest('.sheet')) return;
+      closeOverlay();
+      resolve(b?.dataset.k);
+    };
+  });
+}
+// 등록·수정 중에 카테고리나 그림을 바꾼다. 입력하던 글자는 남겨 둔다
+async function changePicture(patch) {
+  const v = state.view;
+  const d = v.draft;
+  if (patch.useIcon && !categoryOf(d.category)) patch.category = await pickCategory('');
+  if (patch.useIcon && !categoryOf(patch.category ?? d.category)) return; // 카테고리를 안 골랐으면 사진 그대로
+  if (state.view !== v) return;
+  Object.assign(d, readForm());
+  Object.assign(d, pictureFields({ ...d, ...patch }));
+  render();
+}
 function formHtml(v) {
   const d = v.draft;
   const idx = v.queue.length > 1 ? `<span class="t-footnote">${v.index + 1} / ${v.queue.length}</span>` : '';
@@ -518,9 +565,10 @@ function formHtml(v) {
       ${idx}
       ${ocrNote(d)}
       ${d.dup ? `<div class="card" style="background:var(--box-lemon)"><div class="t-headline">이미 등록한 쿠폰일 수 있어요</div><div class="t-footnote" style="color:var(--ink)">같은 이미지가 있어요. 그래도 저장할 수 있어요.</div></div>` : ''}
-      ${d.imageBlob || d.hasImage ? `<div class="card" style="display:flex;align-items:center;gap:12px"><div class="prodpick">${d.thumbUrl ? `<img src="${d.thumbUrl}" alt="상품 이미지">` : ''}</div><div style="flex:1"><div class="t-headline">상품 이미지</div><div class="t-footnote">목록에 보이는 그림이에요. 어색하면 다시 골라요.</div></div><button class="btn btn-bordered btn-sm" data-action="crop">상품 부분 고르기</button></div>` : ''}
+      ${d.imageBlob || d.hasImage ? pictureCard(d) : ''}
       ${d.preview ? `<div class="preview-barcode"><img class="barcode-img" src="${d.preview}" alt="인식한 바코드"></div>` : ''}
       ${d.imageBlob && !d.barcodeValue ? `<div class="card" style="background:var(--box-pink)"><div class="t-headline">바코드를 못 찾았어요</div><div class="t-footnote" style="color:var(--ink)">번호를 직접 적어 두면 쿠폰은 저장돼요.</div></div>` : ''}
+      ${categoryField(d)}
       ${field('productName', '상품 이름', d.productName, 'placeholder="예: 아메리카노 톨 2잔" autocomplete="off"')}
       ${field('issuer', '가게 이름', d.issuer, 'placeholder="예: 메가MGC커피" autocomplete="off"')}
       <div class="field"><span class="lbl">유효기간</span><label class="textfield"><input id="f-expiryDate" type="date" value="${esc(d.expiryDate)}"></label><span class="help">캡처에 적힌 날짜를 골라 주세요. 없으면 비워 둬요.</span></div>
@@ -783,6 +831,7 @@ async function saveForm() {
     if (v.editId) {
       const cur = state.coupons.find((x) => x.id === v.editId);
       const patch = {
+        ...pictureFields(v.draft),
         productName: f.productName.trim() || '이름 없는 쿠폰', issuer: f.issuer.trim(), expiryDate: f.expiryDate,
         amount: f.amount.trim(), barcodeValue: f.barcodeValue, memo: f.memo.trim(),
       };
@@ -801,7 +850,7 @@ async function saveForm() {
     } else {
       const d = v.draft;
       const image = d.imageBlob ? { blob: d.imageBlob, thumb: d.thumb, mimeType: d.imageBlob.type, sizeBytes: d.imageBlob.size, width: d.width, height: d.height, sha256: d.sha256 } : null;
-      await createCoupon({ fields: { ...f, barcodeType: d.barcodeType, barcodeRegion: d.barcodeRegion, thumbRegion: d.thumbRegion || null }, image });
+      await createCoupon({ fields: { ...f, category: d.category, useIcon: d.useIcon, barcodeType: d.barcodeType, barcodeRegion: d.barcodeRegion, thumbRegion: d.thumbRegion || null }, image });
       if (v.index + 1 < v.queue.length) {
         const next = v.index + 1;
         state.view = { ...v, index: next, draft: v.queue[next] };
@@ -1014,7 +1063,18 @@ document.addEventListener('click', async (e) => {
     case 'notes': state.view = { type: 'notes' }; render(); window.scrollTo(0, 0); break;
     case 'clear-q': { const qi = document.getElementById('q'); if (qi) { qi.value = ''; qi.focus(); } applyQuery(''); break; }
     case 'show-all': state.showAll = true; render(); break;
-    case 'filter': state.filter = el.dataset.f; render(); break;
+    // 전체는 카테고리까지 풀고, 임박과 카테고리는 다시 누르면 풀린다
+    case 'filter':
+      if (el.dataset.f === 'all') { state.filter = 'all'; state.category = ''; } else state.filter = state.filter === el.dataset.f ? 'all' : el.dataset.f;
+      render(); break;
+    case 'cat': {
+      state.category = el.getAttribute('aria-pressed') === 'true' ? '' : el.dataset.k;
+      const left = el.parentElement.scrollLeft;
+      await render();
+      const row = document.querySelector('.catchips');
+      if (row) row.scrollLeft = left; // 옆으로 넘겨 둔 자리를 지킨다
+      break;
+    }
     case 'fav': { const c = state.coupons.find((x) => x.id === id); await updateCoupon(id, { isFavorite: !c.isFavorite }); await afterChange(); break; }
     case 'used':
       if (await confirmDialog({ title: '사용 완료할까요?', message: '휴지통으로 옮겨지고 30일 뒤에 지워져요. 그 전에는 되돌릴 수 있어요.', ok: '사용 완료' })) {
@@ -1041,6 +1101,12 @@ document.addEventListener('click', async (e) => {
     }
     case 'form-cancel': state.view = state.view.editId ? { type: 'detail', id: state.view.editId } : null; render(); break;
     case 'form-save': saveForm(); break;
+    case 'picture': await changePicture({ useIcon: el.dataset.k === 'icon' }); break;
+    case 'category': {
+      const k = await pickCategory(state.view.draft.category);
+      if (k !== undefined) await changePicture({ category: k });
+      break;
+    }
     case 'crop': openCropFor(state.view); break;
     case 'original': {
       const ob = await readOriginal(id);
