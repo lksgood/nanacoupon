@@ -27,7 +27,7 @@ import { shrinkImage, decode, toImageData, suggestProductRegion, cropSquare, cro
 import * as fb from './lib/firebase.js';
 import { releases } from './lib/releaseNotes.js';
 import { findUpdate, applyUpdate, CHECK_EVERY_MS } from './lib/appUpdate.js';
-import { syncNow, pendingCount, lastSyncAt } from './lib/syncRunner.js';
+import { syncNow, needsSync, pendingCount, lastSyncAt } from './lib/syncRunner.js';
 import { tidyTombstones } from './lib/tombstones.js';
 import { fetchPhoto, movePhotos, stopMovingPhotos, forgetStorageProblem, photoCounts, storageProblem, problemText } from './lib/photoStore.js';
 import { keepViewport } from './lib/viewportKeeper.js';
@@ -198,6 +198,12 @@ function withTimeout(p, ms) {
 }
 // 등록·수정 화면을 동기화가 다시 그리면 적고 있던 글자가 사라진다. 그 화면에는 동기화 표시가 없으니 건너뛴다
 const renderAfterSync = () => { if (state.view?.type !== 'form') render(); };
+// 앱을 열거나 돌아왔을 때. 올릴 것도 받을 까닭도 없으면 서버를 읽지 않고, 못 올린 사진만 이어서 올린다
+async function autoSync() {
+  if (!state.user) return;
+  if (await needsSync(state.user.uid)) await runSync();
+  else if (navigator.onLine) await moveToStorage([]);
+}
 // manual=true면 결과를 토스트로 알려 준다(설정의 "지금 동기화")
 async function runSync(manual = false) {
   if (!state.user) { if (manual) toast('로그인하면 동기화돼요'); return; }
@@ -1290,7 +1296,7 @@ async function onUser(user) {
   await reload();
   openFromLink();
   render();
-  runSync();
+  autoSync();
 }
 
 async function boot() {
@@ -1304,14 +1310,14 @@ async function boot() {
   try { await purgeExpiredTrash(); } catch (e) { console.warn(e); }
   await reload();
 
-  window.addEventListener('online', () => runSync());
+  window.addEventListener('online', () => autoSync());
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') hiddenAt = Date.now();
     if (document.visibilityState === 'visible') {
       if (state.settings.lockHash && shouldLock(hiddenAt, Date.now(), state.settings.lockDelay)) lockNow();
       hiddenAt = null;
     }
-    if (document.visibilityState === 'visible') { runSync(); checkUpdate(); if (state.view?.type === 'detail') manageWakeLock(true); }
+    if (document.visibilityState === 'visible') { autoSync(); checkUpdate(); if (state.view?.type === 'detail') manageWakeLock(true); }
   });
 
   if (!fb.firebaseConfigured) { state.gate = 'app'; openFromLink(); render(); }

@@ -12,14 +12,27 @@ export const setSyncTimeout = (ms) => { SYNC_TIMEOUT_MS = ms; };
 export const FULL_EVERY_MS = 30 * 24 * 60 * 60 * 1000;
 // 서버 시각 순서와 저장되는 순서가 조금 어긋날 수 있어서, 지난번 지점보다 조금 앞부터 읽는다.
 export const OVERLAP_MS = 10 * 1000;
-// { at: 이 서버 시각까지 받았음, fullAt: 마지막으로 전부 읽은 때 }
+// 올릴 것이 없으면 앱을 열거나 돌아와도 이 시간 안에는 서버를 읽지 않는다.
+export const READ_EVERY_MS = 24 * 60 * 60 * 1000;
+// { at: 이 서버 시각까지 받았음, readAt: 마지막으로 읽은 때, fullAt: 마지막으로 전부 읽은 때 }
 const pointKey = (uid) => `syncPoint:${uid}`;
 
 export async function pendingCount() {
   return db.coupons.where('dirty').equals(1).count();
 }
 
-// 앱 시작·화면 복귀·변경 직후·온라인 복귀 때 부른다. 동시에 두 번 돌지 않는다.
+// 앱 시작·화면 복귀·온라인 복귀 때 서버를 읽을 까닭이 있는지. 쿠폰은 이 폰에 다 있으므로 까닭이 없으면 읽지 않는다.
+export async function needsSync(uid, now = Date.now()) {
+  const point = await getSetting(pointKey(uid), null);
+  if (!point || !(now >= point.readAt && now - point.readAt < READ_EVERY_MS)) return true;
+  if (await pendingCount()) return true;
+  const coupons = await db.coupons.toArray();
+  if (!coupons.length) return true;
+  const images = new Set(await db.images.toCollection().primaryKeys());
+  return coupons.some((c) => !c.purged && c.imageId && !images.has(c.imageId)); // 아직 못 받은 사진
+}
+
+// 변경 직후, 직접 동기화를 눌렀을 때, 그리고 needsSync일 때 부른다. 동시에 두 번 돌지 않는다.
 // full: 바뀐 것만이 아니라 서버의 쿠폰을 전부 읽는다(직접 '지금 동기화'를 눌렀을 때).
 export function syncNow(uid, { full = false } = {}) {
   if (!uid) return Promise.resolve({ skipped: true });
@@ -85,7 +98,7 @@ async function doSync(uid, wantFull) {
   if (!failed.length) {
     checkReset();
     const at = remote.reduce((m, r) => Math.max(m, r.syncedAt || 0), point?.at || 0);
-    await setSetting(pointKey(uid), { at, fullAt: full ? startedAt : point.fullAt });
+    await setSetting(pointKey(uid), { at, readAt: startedAt, fullAt: full ? startedAt : point.fullAt });
   }
 
   // 이미지: 쿠폰만 있고 이미지가 없는 것을 받는다. 올리기는 동기화가 끝난 뒤 photoStore의 movePhotos가 한다.

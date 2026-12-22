@@ -33,7 +33,7 @@ const { createCoupon, purgeCoupon, updateCoupon } = await import('../src/lib/cou
 const { clearLocalData, markAllUnsent } = await import('../src/lib/db.js');
 const { movePhotos, photoCounts, storageProblem, forgetStorageProblem, problemText, storageName } = await import('../src/lib/photoStore.js');
 const { tidyTombstones, KEEP_DAYS } = await import('../src/lib/tombstones.js');
-const { syncNow, setSyncTimeout, OVERLAP_MS, FULL_EVERY_MS } = await import('../src/lib/syncRunner.js');
+const { syncNow, needsSync, READ_EVERY_MS, setSyncTimeout, OVERLAP_MS, FULL_EVERY_MS } = await import('../src/lib/syncRunner.js');
 
 const blob = (t = 'image/png') => new Blob([new Uint8Array(8)], { type: t });
 const img = () => ({ blob: blob(), thumb: blob('image/jpeg'), mimeType: 'image/png', sizeBytes: 8, width: 1, height: 1, sha256: 'h' + Math.random() });
@@ -393,6 +393,33 @@ describe('바뀐 것만 읽기', () => {
     await wiped;
     expect(await db.coupons.count()).toBe(0);
     expect(await db.settings.get('syncPoint:u1')).toBeUndefined();
+  });
+});
+
+describe('앱을 열 때 서버를 읽을지', () => {
+  const need = (now) => needsSync('u1', now);
+  it('처음이면 읽고, 동기화한 뒤 바뀐 것이 없으면 하루 동안 읽지 않는다', async () => {
+    expect(await need()).toBe(true);
+    await createCoupon({ fields: { productName: 'a' }, image: photo(1) }); await syncNow('u1');
+    expect(await need()).toBe(false);
+    const { readAt } = await point();
+    expect(await need(readAt + READ_EVERY_MS - 1)).toBe(false);
+    expect(await need(readAt + READ_EVERY_MS)).toBe(true);
+    expect(await need(readAt - 1)).toBe(true); // 폰 시계를 뒤로 돌렸다
+  });
+  it('못 올린 변경이나 못 받은 사진이 있거나 다른 계정이면 읽는다', async () => {
+    const a = await createCoupon({ fields: { productName: 'a' }, image: photo(1) }); await syncNow('u1');
+    expect(await needsSync('u2')).toBe(true);
+    await updateCoupon(a.id, { memo: 'm' }); expect(await need()).toBe(true);
+    await syncNow('u1'); expect(await need()).toBe(false);
+    await db.images.clear(); expect(await need()).toBe(true);
+    await db.images.clear(); await db.coupons.clear(); expect(await need()).toBe(true);
+  });
+  it('서버를 못 읽었으면 다음에 열 때 다시 읽는다', async () => {
+    await createCoupon({ fields: { productName: 'a' } });
+    remote.onFetch = () => { throw new Error('offline'); };
+    await syncNow('u1').catch(() => {});
+    expect(await need()).toBe(true);
   });
 });
 
