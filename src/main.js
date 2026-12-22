@@ -15,6 +15,8 @@ import { daysLeft, urgency, formatDday, formatExpiry, formatShort, formatMonthDa
 import { CATEGORIES, categoryOf, categoryIcon, pictureFields, showsIcon, usedCategories } from './lib/categories.js';
 import { normalizeOrder, moveSection } from './lib/homeOrder.js';
 import { attachSectionDrag } from './lib/sectionDrag.js';
+import { DETAIL_BLOCKS, barcodeIndex, afterFor, normalizeAfter } from './lib/detailLayout.js';
+import { attachBarcodeDrag } from './lib/barcodeDrag.js';
 import { recognizeText } from './lib/ocr.js';
 import { parseCoupon } from './lib/ocrParse.js';
 import { decideOwner } from './lib/account.js';
@@ -37,7 +39,7 @@ const state = {
   filter: 'all',
   category: '', // 홈에서 골라 보는 카테고리. 비면 모두
   coupons: [],
-  settings: { threshold: 7, showFav: true, showExp: true, homeOrder: normalizeOrder(null) },
+  settings: { threshold: 7, showFav: true, showExp: true, homeOrder: normalizeOrder(null), barcodeAfter: normalizeAfter(null) },
   user: null,
   gate: 'loading', // loading | login | denied | app
   syncing: false,
@@ -160,6 +162,7 @@ async function loadSettings() {
   s.showFav = await getSetting('showFav', true);
   s.showExp = await getSetting('showExp', true);
   s.homeOrder = normalizeOrder(await getSetting('homeOrder', null), await getSetting('expFirst', false)); // expFirst는 v0.5까지 쓰던 설정
+  s.barcodeAfter = normalizeAfter(await getSetting('barcodeAfter', null));
   s.lockHash = await getSetting('lockHash', '');
   s.lockSalt = await getSetting('lockSalt', '');
   s.lockLen = await getSetting('lockLen', 0); // PIN 자릿수. 0이면 모름(자릿수를 저장하기 전에 정한 PIN)
@@ -329,10 +332,11 @@ function expiringHtml(items, next) {
 }
 const SECTION_TITLES = { fav: '즐겨찾기', exp: '만료 임박', all: '전체 쿠폰' };
 const ALL_PREVIEW = 5; // 전체 쿠폰 아래에 다른 영역이 있을 때 먼저 보여 주는 개수
+const GRIP_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="8.5" cy="5.5" r="2"/><circle cx="15.5" cy="5.5" r="2"/><circle cx="8.5" cy="12" r="2"/><circle cx="15.5" cy="12" r="2"/><circle cx="8.5" cy="18.5" r="2"/><circle cx="15.5" cy="18.5" r="2"/></svg>';
 function homeSectionHtml(key, { aside = '', body, movable }) {
   const title = SECTION_TITLES[key];
   return `<section class="hsec" data-sec="${key}" aria-label="${title}"><div class="hsec-head">${key === 'exp' ? ico('clock') : ''}<h2>${title}</h2><span class="aside">${aside}</span>${movable
-    ? `<button class="grip" aria-label="${title} 영역 옮기기. 위아래 화살표 키로도 옮겨요"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="8.5" cy="5.5" r="2"/><circle cx="15.5" cy="5.5" r="2"/><circle cx="8.5" cy="12" r="2"/><circle cx="15.5" cy="12" r="2"/><circle cx="8.5" cy="18.5" r="2"/><circle cx="15.5" cy="18.5" r="2"/></svg></button>` : ''}</div><div class="hsec-body">${body}</div></section>`;
+    ? `<button class="grip" aria-label="${title} 영역 옮기기. 위아래 화살표 키로도 옮겨요">${GRIP_ICON}</button>` : ''}</div><div class="hsec-body">${body}</div></section>`;
 }
 function installBanner() {
   const standalone = window.matchMedia('(display-mode: standalone)').matches || navigator.standalone;
@@ -490,24 +494,28 @@ async function detailHtml(id) {
   const barcodeBlock = (c.barcodeRegion || c.displayMode === 'full') && c.imageId
     ? `<img class="barcode-img" data-action="barcode-full" data-id="${esc(c.id)}" data-barcode="${esc(c.imageId)}" ${barcodeCache.get(barcodeKey(c)) ? `src="${barcodeCache.get(barcodeKey(c))}"` : ''} alt="쿠폰 바코드">`
     : c.barcodeValue ? '' : `<div class="t-footnote">바코드 이미지가 없어요. 번호만 있어요.</div>`;
-  const actions = trashed
-    ? `<div class="row-gap"><button class="btn btn-bordered btn-lg" data-action="restore-detail" data-id="${esc(c.id)}">되돌리기</button><button class="btn btn-filled btn-destructive btn-lg" data-action="purge-detail" data-id="${esc(c.id)}">바로 지우기</button></div>`
-    : `<button class="btn btn-filled btn-lg btn-block" data-action="used" data-id="${esc(c.id)}">${ico('check', 'ico--sm')}사용 완료</button>
-       <div class="row-gap"><button class="btn btn-bordered" data-action="edit" data-id="${esc(c.id)}">${ico('edit', 'ico--sm')}정보 고치기</button><button class="btn btn-bordered btn-destructive" data-action="delete" data-id="${esc(c.id)}">${ico('trash', 'ico--sm')}휴지통으로</button></div>`;
+  const box = `barcode-box box-${boxColorFor(c.id)}`;
+  // 바코드를 뺀 나머지 칸. 바코드는 이 폰에 저장한 자리(barcodeAfter)에 끼워 넣는다
+  const blocks = {
+    info: `<div class="dblock ${box}" data-block="info"><div class="lid">${c.imageId || showsIcon(c) ? `<div class="prod">${thumbImg(c)}</div>` : ''}
+        <div class="t-footnote" style="color:var(--on-box)">${esc(c.issuer)}</div><div class="t-title1 name">${esc(c.productName)}</div>
+        <div style="display:flex;align-items:center;gap:8px;margin-top:8px">${badge}<span class="t-subheadline" style="color:var(--on-box)">${esc(formatExpiry(c.expiryDate))}</span></div></div></div>`,
+    amount: c.amount && `<div class="dblock card" data-block="amount"><div class="t-caption1">금액·내용</div><div class="t-headline">${esc(c.amount)}</div></div>`,
+    memo: c.memo && `<div class="dblock card" data-block="memo"><div class="t-caption1">메모</div><div class="t-callout" style="white-space:pre-wrap">${esc(c.memo)}</div></div>`,
+    original: c.imageId && `<div class="dblock" data-block="original"><button class="btn btn-bordered btn-block" data-action="original" data-id="${esc(c.imageId)}">${ico('image', 'ico--sm')}원본 이미지 보기</button></div>`,
+    main: !trashed && `<div class="dblock" data-block="main"><button class="btn btn-filled btn-lg btn-block" data-action="used" data-id="${esc(c.id)}">${ico('check', 'ico--sm')}사용 완료</button></div>`,
+    manage: trashed
+      ? `<div class="dblock row-gap" data-block="manage"><button class="btn btn-bordered btn-lg" data-action="restore-detail" data-id="${esc(c.id)}">되돌리기</button><button class="btn btn-filled btn-destructive btn-lg" data-action="purge-detail" data-id="${esc(c.id)}">바로 지우기</button></div>`
+      : `<div class="dblock row-gap" data-block="manage"><button class="btn btn-bordered" data-action="edit" data-id="${esc(c.id)}">${ico('edit', 'ico--sm')}정보 고치기</button><button class="btn btn-bordered btn-destructive" data-action="delete" data-id="${esc(c.id)}">${ico('trash', 'ico--sm')}휴지통으로</button></div>`,
+  };
+  const barcode = `<div class="dblock ${box}" data-block="barcode"><div class="body">${barcodeBlock}${c.barcodeValue ? `<span class="code">${esc(groupDigits(c.barcodeValue))}</span>` : ''}
+      <div class="foot"><span class="t-footnote">${trashed ? '휴지통에 있는 쿠폰이에요' : '계산할 때 이 화면을 보여 주세요'}</span>${trashed ? '' : `<button class="grip" aria-label="바코드 위치 옮기기. 위아래 화살표 키로도 옮겨요">${GRIP_ICON}</button>`}</div></div></div>`;
+  const keys = DETAIL_BLOCKS.filter((k) => blocks[k]);
+  const parts = keys.map((k) => blocks[k]);
+  parts.splice(barcodeIndex(keys, state.settings.barcodeAfter), 0, barcode);
   return `<div class="navbar"><button class="btn btn-icon" data-action="back" aria-label="뒤로">${ico('back')}</button><span class="nb-title">쿠폰 상세</span>
       <button class="btn btn-icon ${c.isFavorite ? 'is-on' : ''}" data-action="fav" data-id="${esc(c.id)}" aria-pressed="${!!c.isFavorite}" aria-label="즐겨찾기" ${trashed ? 'disabled' : ''}>${ico('star')}</button></div>
-    <div class="pad"><div class="barcode-box box-${boxColorFor(c.id)}">
-      <div class="lid">${c.imageId || showsIcon(c) ? `<div class="prod">${thumbImg(c)}</div>` : ''}
-        <div class="t-footnote" style="color:var(--on-box)">${esc(c.issuer)}</div><div class="t-title1 name">${esc(c.productName)}</div>
-        <div style="display:flex;align-items:center;gap:8px;margin-top:8px">${badge}<span class="t-subheadline" style="color:var(--on-box)">${esc(formatExpiry(c.expiryDate))}</span></div></div>
-      <div class="body">${barcodeBlock}${c.barcodeValue ? `<span class="code">${esc(groupDigits(c.barcodeValue))}</span>` : ''}<span class="t-footnote">${trashed ? '휴지통에 있는 쿠폰이에요' : '계산할 때 이 화면을 보여 주세요'}</span></div></div></div>
-    <div class="pad mt stack">
-      ${c.amount ? `<div class="card"><div class="t-caption1">금액·내용</div><div class="t-headline">${esc(c.amount)}</div></div>` : ''}
-      ${c.memo ? `<div class="card"><div class="t-caption1">메모</div><div class="t-callout" style="white-space:pre-wrap">${esc(c.memo)}</div></div>` : ''}
-      ${c.imageId ? `<button class="btn btn-bordered btn-block" data-action="original" data-id="${esc(c.imageId)}">${ico('image', 'ico--sm')}원본 이미지 보기</button>` : ''}
-      ${c.imageId && !trashed ? `<button class="btn btn-bordered btn-block" data-action="adjust-barcode" data-id="${esc(c.id)}">${ico('edit', 'ico--sm')}바코드 위치 조정</button>` : ''}
-      ${actions}
-    </div>`;
+    <div class="pad"><div class="dblocks" id="dblocks">${parts.join('')}</div></div>`;
 }
 
 /* ---------- 화면: 등록·수정 폼 ---------- */
@@ -582,7 +590,7 @@ function centerScreen(inner) {
 }
 let renderSeq = 0;
 let composing = false; let renderAfterCompose = false;
-let sorting = false; // 홈 영역을 끄는 중
+let sorting = false; // 홈 영역이나 상세의 바코드를 끄는 중
 async function render() {
   if (sorting) return; // 끄는 동안은 화면을 갈아끼우지 않는다. 놓으면 다시 그린다
   if (composing) { renderAfterCompose = true; return; } // 한글을 조합하는 동안은 화면을 갈아끼우지 않는다
@@ -649,6 +657,24 @@ function rememberBarcode(key, url) {
     barcodeCache.delete(k); URL.revokeObjectURL(u);
   }
 }
+// v0.6까지 있던 "바코드 위치 조정"으로 칸을 바꾼 쿠폰(displayMode가 있는 쿠폰)은 원본에서 다시 읽어 처음 인식한 자리로 되돌린다.
+// 다시 읽은 값이 저장된 번호와 다르면 건드리지 않고, 조정해 둔 모양 그대로 보여 준다.
+const undoTried = new Set();
+async function undoOldAdjust(c, src) {
+  if (!c.displayMode || undoTried.has(c.id)) return false;
+  undoTried.add(c.id);
+  try {
+    const bmp = await decode(src);
+    const { imageData, scale } = toImageData(bmp);
+    bmp.close?.();
+    await initBarcode(zxingWasmUrl);
+    const found = await detectBarcode(imageData);
+    if (!found || found.value !== c.barcodeValue) return false;
+    const { x, y, w, h } = found.region;
+    await updateCoupon(c.id, { barcodeRegion: { x: x / scale, y: y / scale, w: w / scale, h: h / scale }, displayMode: '' });
+    return true;
+  } catch (e) { console.warn('undo adjust failed', e); return false; }
+}
 async function hydrateBarcode() {
   const img = $app.querySelector('img[data-barcode]');
   if (!img) return;
@@ -665,6 +691,7 @@ async function hydrateBarcode() {
   }
   const src = await readOriginal(c.imageId);
   if (!src) { img.replaceWith(Object.assign(document.createElement('div'), { className: 't-footnote', textContent: '바코드 이미지를 읽지 못했어요. 번호로 쓸 수 있어요. 설정에서 동기화하면 다시 받아요.' })); return; }
+  if (await undoOldAdjust(c, src)) { await afterChange(); return; }
   const blob = c.displayMode === 'full' ? src : (await cropBarcode(src, c.barcodeRegion).catch(() => null)) || src;
   if (barcodeCache.has(key)) { if (img.getAttribute('src') !== barcodeCache.get(key)) img.src = barcodeCache.get(key); return; } // 그 사이 다른 렌더가 만들었다
   rememberBarcode(key, URL.createObjectURL(blob));
@@ -943,54 +970,6 @@ function pickSquare(blob, initial) {
   });
 }
 
-// 캡처 위에서 바코드 칸을 직접 고른다. 끌어서 옮기고, 모서리 점으로 늘리고 줄이고, 위·아래 버튼으로 조금씩 옮긴다.
-function pickRect(blob, initial, mode0) {
-  return new Promise(async (resolve) => {
-    const bmp = await createImageBitmap(blob);
-    const W = bmp.width; const H = bmp.height; bmp.close?.();
-    const url = URL.createObjectURL(blob);
-    let r0 = initial || { x: W * 0.1, y: H * 0.4, w: W * 0.8, h: H * 0.15 };
-    let { x, y, w, h } = r0; let mode = mode0 === 'full' ? 'full' : 'crop';
-    $overlay.innerHTML = `<div class="viewer cropper"><div class="vbar" style="justify-content:space-between"><button class="btn btn-plain" style="color:#fff" data-c="cancel">취소</button><span class="t-headline" style="color:#fff;align-self:center">바코드 위치</span><button class="btn btn-plain" style="color:#fff" data-c="ok">적용</button></div>
-      <div class="cropstage"><div class="cropwrap"><img src="${url}" alt="쿠폰 원본" draggable="false"><div class="cropbox"><i class="chd" data-h="nw"></i><i class="chd" data-h="ne"></i><i class="chd" data-h="sw"></i><i class="chd" data-h="se"></i></div></div></div>
-      <div class="cropctl" style="flex-wrap:wrap;justify-content:center"><button class="btn btn-sm btn-bordered" data-n="-1">위로</button><button class="btn btn-sm btn-bordered" data-n="1">아래로</button><button class="btn btn-sm btn-bordered" data-m="toggle"></button>
-      <span style="color:#fff;font:400 14px var(--font-body);flex-basis:100%;text-align:center">칸 안을 끌어 옮기고 모서리 점으로 크기를 바꿔요</span></div></div>`;
-    const wrap = $overlay.querySelector('.cropwrap'); const box = $overlay.querySelector('.cropbox'); const mbtn = $overlay.querySelector('[data-m]');
-    const draw = () => { box.style.left = `${(x / W) * 100}%`; box.style.top = `${(y / H) * 100}%`; box.style.width = `${(w / W) * 100}%`; box.style.height = `${(h / H) * 100}%`; box.style.display = mode === 'full' ? 'none' : ''; mbtn.textContent = mode === 'full' ? '바코드만 크게 보기로' : '원본 전체로 보기로'; };
-    const clamp = () => { w = Math.min(Math.max(20, w), W); h = Math.min(Math.max(10, h), H); x = Math.min(Math.max(0, x), W - w); y = Math.min(Math.max(0, y), H - h); };
-    clamp(); draw();
-    const toImg = (e) => { const r = wrap.getBoundingClientRect(); return { px: ((e.clientX - r.left) / r.width) * W, py: ((e.clientY - r.top) / r.height) * H }; };
-    let st = null;
-    wrap.addEventListener('pointerdown', (e) => {
-      if (mode === 'full') return;
-      try { wrap.setPointerCapture(e.pointerId); } catch { /* */ }
-      const hd = e.target.closest?.('[data-h]'); const { px, py } = toImg(e);
-      if (hd) { const hx = hd.dataset.h.includes('w'); const hy = hd.dataset.h.includes('n'); st = { t: 'resize', ax: hx ? x + w : x, ay: hy ? y + h : y, hx, hy }; }
-      else if (px >= x && px <= x + w && py >= y && py <= y + h) st = { t: 'move', px, py, x, y }; else st = null;
-    });
-    wrap.addEventListener('pointermove', (e) => {
-      if (!st) return; const { px, py } = toImg(e);
-      if (st.t === 'move') { x = st.x + (px - st.px); y = st.y + (py - st.py); clamp(); }
-      else {
-        const nx = Math.min(Math.max(0, px), W); const ny = Math.min(Math.max(0, py), H);
-        x = Math.min(nx, st.ax); w = Math.max(20, Math.abs(nx - st.ax)); y = Math.min(ny, st.ay); h = Math.max(10, Math.abs(ny - st.ay));
-        clamp();
-      }
-      draw();
-    });
-    const end = () => { st = null; };
-    wrap.addEventListener('pointerup', end); wrap.addEventListener('pointercancel', end);
-    $overlay.onclick = (e) => {
-      const nb = e.target.closest('[data-n]');
-      if (nb) { y += Number(nb.dataset.n) * Math.max(2, H * 0.005); clamp(); draw(); return; }
-      if (e.target.closest('[data-m]')) { mode = mode === 'full' ? 'crop' : 'full'; draw(); return; }
-      const b = e.target.closest('[data-c]'); if (!b) return;
-      URL.revokeObjectURL(url); closeOverlay();
-      resolve(b.dataset.c === 'ok' ? { region: { x, y, w, h }, mode } : null);
-    };
-  });
-}
-
 /* ---------- 홈 영역 순서 ---------- */
 const sectionEl = (key) => document.querySelector(`#hsecs > [data-sec="${key}"]`);
 async function moveHomeSection(key, to) {
@@ -1017,6 +996,34 @@ document.addEventListener('keydown', async (e) => {
   const at = [...el.parentElement.children].indexOf(el);
   await moveHomeSection(el.dataset.sec, Math.max(0, at + step));
   sectionEl(el.dataset.sec)?.querySelector('.grip')?.focus();
+});
+
+/* ---------- 상세의 바코드 위치 ---------- */
+// 모든 쿠폰 상세에 같은 위치를 쓴다. 매장 스캐너 높이에 맞추는 용도라 이 폰에만 저장한다.
+async function moveBarcode(index) {
+  const root = document.getElementById('dblocks');
+  if (!root) { render(); return; }
+  const others = [...root.children].map((el) => el.dataset.block).filter((k) => k !== 'barcode');
+  state.settings.barcodeAfter = afterFor(others, index);
+  await render();
+  document.querySelector('#dblocks > [data-block="barcode"]')?.scrollIntoView({ block: 'nearest' });
+  await setSetting('barcodeAfter', state.settings.barcodeAfter);
+}
+attachBarcodeDrag({
+  onStart: () => { sorting = true; },
+  onDrop: (to, from) => {
+    sorting = false;
+    if (to === from) render();
+    else moveBarcode(to);
+  },
+});
+document.addEventListener('keydown', async (e) => {
+  const step = { ArrowUp: -1, ArrowDown: 1 }[e.key];
+  const el = step && e.target.closest?.('.dblock .grip')?.closest('.dblock');
+  if (!el || sorting) return;
+  e.preventDefault();
+  await moveBarcode([...el.parentElement.children].indexOf(el) + step);
+  document.querySelector('.dblock .grip')?.focus({ preventScroll: true });
 });
 
 /* ---------- 이벤트 ---------- */
@@ -1114,17 +1121,6 @@ document.addEventListener('click', async (e) => {
       const src = el.getAttribute('src');
       if (!c || !src) break;
       $overlay.innerHTML = `<div class="bcfull" data-action="viewer-close"><div class="bcrot"><div class="bchint">화면을 누르면 닫혀요</div><img class="${canStretchBarcode(c) ? 'is-bars' : ''}" src="${src}" alt="바코드 크게"><div class="bcnum">${c.barcodeValue ? esc(groupDigits(c.barcodeValue)) : ''}</div></div></div>`;
-      break;
-    }
-    case 'adjust-barcode': {
-      const c = state.coupons.find((x) => x.id === id);
-      const src = c?.imageId ? await readOriginal(c.imageId) : null;
-      if (!src) { toast('원본 이미지를 읽지 못했어요'); break; }
-      const res = await pickRect(src, c.barcodeRegion, c.displayMode);
-      if (!res) break;
-      await updateCoupon(c.id, { barcodeRegion: res.region, displayMode: res.mode });
-      toast('바코드 위치를 바꿨어요');
-      await afterChange();
       break;
     }
     case 'toggle': {

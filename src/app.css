@@ -159,7 +159,7 @@ input[type=date]{min-height:30px;font:400 16px var(--font-body)}
 .list .row .sub{margin-top:3px}
 .giftbox .name{margin-top:10px}
 .list .row .sub{word-break:keep-all}
-.navbar + .pad > .barcode-box{margin-top:var(--sp-8)}
+.dblocks{display:flex;flex-direction:column;gap:var(--sp-12);margin-top:var(--sp-8)}
 
 /* 목록에서 고르기, 숫자 입력 창 */
 .list.is-inset.picklist{margin:0}
@@ -186,6 +186,20 @@ input[type=date]{min-height:30px;font:400 16px var(--font-body)}
 .is-sorting .hsec-head{min-height:56px;padding:4px 6px 4px var(--sp-16)}
 .is-sorting .hsec.is-held{position:relative;z-index:5;background:var(--box-lemon);box-shadow:var(--elev-2);transition:none}
 @media (prefers-reduced-motion:reduce){.is-sorting .hsec{transition:none}}
+
+/* 쿠폰 상세: 바코드 칸은 손잡이를 끌어 어느 칸 사이에나 놓는다.
+   상품 이름 바로 아래(기본 자리)면 뚜껑과 붙은 상자로, 다른 자리면 따로 떨어진 카드로 보인다 */
+.dblock[data-block="barcode"]{margin:0}
+.dblock[data-block="barcode"] .body{margin-top:0;border-radius:var(--r-xl);padding-bottom:6px}
+.dblocks:not(.is-moving) > [data-block="info"] + [data-block="barcode"]{margin:calc(-1 * var(--sp-12)) 6px 0}
+.dblocks:not(.is-moving) > [data-block="info"] + [data-block="barcode"] .body{margin-top:-2px;border-radius:0 0 var(--r-xl) var(--r-xl)}
+.barcode-box .foot{align-self:stretch;display:flex;align-items:center;justify-content:center;min-height:var(--target-min);padding:0 var(--target-min);position:relative;text-align:center}
+.barcode-box .foot .grip{position:absolute;right:-12px;top:0}
+.dblocks.is-moving > .dblock{transition:transform var(--dur-fast) var(--ease)}
+.dblocks.is-moving > .dblock.is-held{position:relative;z-index:5;transition:none}
+.dblocks.is-moving > .is-held .body{background:#fff;box-shadow:var(--elev-2)}
+.dblocks.is-moving > .is-held .grip{background:var(--box-lemon)}
+@media (prefers-reduced-motion:reduce){.dblocks.is-moving > .dblock{transition:none}}
 
 /* 만료 임박 티켓: 상자 모양인 즐겨찾기·전체와 구분되게 절취선과 큰 남은 날을 쓴다 */
 .ticket{display:flex;width:100%;border:0;background:none;text-align:left;cursor:pointer;color:var(--ink);filter:drop-shadow(3px 3px 0 var(--ink))}
