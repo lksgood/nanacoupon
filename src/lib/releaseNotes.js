@@ -10,6 +10,7 @@ export function parseReleases(data) {
       date: String(r.date || ''),
       title: String(r.title || ''),
       changes: r.changes.map(String),
+      ...(r.overwrite ? { overwrite: String(r.overwrite) } : {}),
       prs: Array.isArray(r.prs) ? r.prs.map(Number).filter(Number.isFinite) : [],
     }));
 }

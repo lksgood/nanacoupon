@@ -31,6 +31,7 @@ import { initBarcode, detectBarcode, groupDigits, canStretchBarcode } from './li
 import { shrinkImage, decode, toImageData, cropSquare, cropBarcode, sha256Hex, MAX_BYTES } from './lib/image.js';
 import * as fb from './lib/firebase.js';
 import { releases } from './lib/releaseNotes.js';
+import { cleanEdits, mergeNotes, nextVersion, readNote, withMark, TITLE_MAX, TEXT_MAX } from './lib/noteEdits.js';
 import { findUpdate, applyUpdate, CHECK_EVERY_MS } from './lib/appUpdate.js';
 import { syncNow, needsSync, pendingCount, lastSyncAt } from './lib/syncRunner.js';
 import { tidyServer } from './lib/tombstones.js';
@@ -63,6 +64,7 @@ const state = {
   pending: 0,
   persisted: null,
   loginError: '',
+  noteEdits: {}, // 앱 관리자가 고친 업데이트 노트
   update: null, // 새 버전이 나왔으면 그 번호
 };
 
@@ -587,10 +589,83 @@ function settingsHtml() {
 
 /* ---------- 화면: 업데이트 노트 ---------- */
 function notesHtml() {
-  const items = releases.map((r, i) => `<div class="section-header">v${esc(r.version)}${i === 0 ? ' · 현재 버전' : ''} <small>${esc(r.date)}</small></div>
+  const items = mergeNotes(releases, state.noteEdits).map((r) => `<div class="section-header"><span>v${esc(r.version)}${r.version === __VERSION__ ? ' · 현재 버전' : ''} <small>${esc(r.date)}</small></span>${state.admin ? `<button class="btn btn-bordered btn-sm" data-action="note-edit" data-v="${esc(r.version)}" aria-label="v${esc(r.version)} 수정">수정</button>` : ''}</div>
     <ul class="list is-inset"><li class="row"><span><b>${esc(r.title)}</b>${r.changes.map((c) => `<span class="sub">· ${esc(c)}</span>`).join('')}</span></li></ul>`).join('');
   return `<div class="navbar"><button class="btn btn-icon" data-action="back" aria-label="뒤로">${ico('back')}</button><span class="nb-title">업데이트 노트</span></div>
-    <div class="section-footer">현재 버전 v${esc(__VERSION__)} · 빌드 ${esc(__BUILD__)}</div>${items || '<div class="empty"><div class="t-title3">기록이 아직 없어요</div></div>'}`;
+    <div class="section-footer">현재 버전 v${esc(__VERSION__)} · 빌드 ${esc(__BUILD__)}</div>
+    ${state.admin ? '<div class="pad"><button class="btn btn-bordered btn-block" data-action="note-add">새 버전 추가</button></div>' : ''}${items || '<div class="empty"><div class="t-title3">기록이 아직 없어요</div></div>'}`;
+}
+const redrawNotes = () => { if (state.view?.type === 'notes') render(); };
+// 화면을 열 때마다 고친 것을 한 번 받는다. 못 받으면 폰에 남은 것이나 앱에 든 노트를 그대로 보여 준다
+async function loadNoteEdits() {
+  state.noteEdits = cleanEdits(await getSetting('noteEdits', {}));
+  redrawNotes();
+  if (!state.user || !navigator.onLine) return;
+  const { uid } = state.user;
+  try {
+    const items = cleanEdits(await withTimeout(fb.fetchNoteEdits(), 20000));
+    if (state.user?.uid !== uid) return;
+    await keepNoteEdits(items);
+  } catch (e) { console.warn('note edits', e); }
+}
+async function keepNoteEdits(items) {
+  const changed = JSON.stringify(items) !== JSON.stringify(state.noteEdits);
+  state.noteEdits = items;
+  await setSetting('noteEdits', items);
+  if (changed) redrawNotes();
+}
+// 앱 관리자: 업데이트 노트 고치기, 새 버전 추가, 지우기. version이 없으면 새 버전
+function openNoteEditor(version) {
+  const notes = mergeNotes(releases, state.noteEdits);
+  const old = notes.find((r) => r.version === version);
+  if (version && !old) return;
+  const isNew = !old;
+  const heading = isNew ? '새 버전 추가' : `v${version} 수정`;
+  const now = new Date();
+  const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  $overlay.innerHTML = `<div class="overlay-scrim top is-tall"><form class="alert is-wide noteform" role="dialog" aria-modal="true" aria-label="${esc(heading)}" novalidate>
+    <div class="al-body"><div class="al-title">${esc(heading)}</div>
+    ${isNew ? `<div class="field"><span class="lbl">버전</span><label class="textfield"><input name="version" inputmode="decimal" autocomplete="off" maxlength="11" value="${esc(nextVersion(notes[0]?.version))}" aria-label="버전"></label></div>` : ''}
+    <div class="field"><span class="lbl">날짜</span><label class="textfield"><input name="date" type="date" value="${esc(old?.date || today)}" aria-label="날짜"></label></div>
+    <div class="field"><span class="lbl">제목</span><label class="textfield"><input name="title" autocomplete="off" maxlength="${TITLE_MAX}" value="${esc(old?.title)}" aria-label="제목"></label></div>
+    <div class="field"><span class="lbl">바뀐 내용 (줄마다 한 가지)</span><label class="texteditor"><textarea name="text" rows="4" maxlength="${TEXT_MAX}" aria-label="바뀐 내용">${esc(old?.changes.join('\n'))}</textarea></label></div>
+    <div class="al-msg is-error" data-role="msg" role="alert"></div></div>
+    <div class="al-actions"><button type="button" data-r="0">취소</button>${isNew ? '' : '<button type="button" class="is-destructive" data-r="del">지우기</button>'}<button type="submit">저장</button></div></form></div>`;
+  const form = $overlay.querySelector('form');
+  const say = (m) => { form.querySelector('[data-role=msg]').textContent = m; };
+  let busy = false;
+  async function send(v, item, done) {
+    busy = true; say('');
+    form.querySelectorAll('.al-actions button').forEach((b) => { b.disabled = true; });
+    try {
+      const items = cleanEdits(await withTimeout(fb.saveNoteEdit(v, withMark(releases, v, item)), 20000));
+      if (form.isConnected) closeOverlay();
+      await keepNoteEdits(items);
+      toast(done);
+    } catch (e) {
+      console.warn('note save', e);
+      busy = false;
+      form.querySelectorAll('.al-actions button').forEach((b) => { b.disabled = false; });
+      say(e?.code === 'permission-denied' ? '앱 관리자만 고칠 수 있어요.' : '저장하지 못했어요. 인터넷 연결을 확인하고 다시 눌러 주세요.');
+    }
+  }
+  form.onsubmit = (e) => {
+    e.preventDefault();
+    if (busy) return;
+    const f = Object.fromEntries(new FormData(form));
+    const r = readNote({ ...f, version: isNew ? f.version : version }, { isNew, versions: notes.map((n) => n.version) });
+    if (r.error) { say(r.error); return; }
+    // 바꾼 것이 없으면 저장하지 않는다. 저장하면 앱에 든 노트가 바뀌어도 이 글이 계속 이긴다
+    if (old && JSON.stringify(r.item) === JSON.stringify({ date: old.date, title: old.title, changes: old.changes })) { closeOverlay(); return; }
+    send(r.version, r.item, isNew ? `v${r.version} 노트를 추가했어요` : `v${r.version} 노트를 고쳤어요`);
+  };
+  $overlay.onclick = (e) => {
+    const b = e.target.closest('[data-r]');
+    if (!b || busy) return; // 적던 중에 바깥을 잘못 눌러도 닫지 않는다
+    if (b.dataset.r === '0') { closeOverlay(); return; }
+    if (!b.dataset.sure) { b.dataset.sure = '1'; b.textContent = '정말 지우기'; return; }
+    send(version, { deleted: true }, `v${version} 노트를 지웠어요`);
+  };
 }
 
 /* ---------- 화면: 상세 ---------- */
@@ -1252,7 +1327,9 @@ document.addEventListener('click', async (e) => {
     case 'manual': closeOverlay(); state.view = { type: 'form', queue: [manualDraft()], index: 0, draft: manualDraft() }; render(); scrollTop(); break;
     case 'open': state.view = { type: 'detail', id }; render(); scrollTop(); break;
     case 'back': state.view = null; render(); break;
-    case 'notes': state.view = { type: 'notes' }; render(); scrollTop(); break;
+    case 'notes': state.view = { type: 'notes' }; render(); scrollTop(); loadNoteEdits(); break;
+    case 'note-add': openNoteEditor(); break;
+    case 'note-edit': openNoteEditor(el.dataset.v); break;
     case 'admin': state.view = { type: 'admin' }; render(); scrollTop(); break;
     case 'admin-tab': state.adminTab = el.dataset.tab; render(); scrollTop(); break;
     case 'clear-q': { const qi = document.getElementById('q'); if (qi) { qi.value = ''; qi.focus(); } applyQuery(''); break; }
@@ -1483,7 +1560,7 @@ async function updateAdmin(recheck = false) {
   if (state.user?.uid !== uid || state.admin === yes) return;
   state.admin = yes;
   showScreenHud();
-  if (state.tab === 'settings' && (!state.view || state.view.type === 'admin')) render();
+  if (state.tab === 'settings' && (!state.view || state.view.type === 'admin' || state.view.type === 'notes')) render();
 }
 async function onUser(user) {
   state.user = user ? { uid: user.uid, email: user.email } : null;

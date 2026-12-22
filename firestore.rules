@@ -26,6 +26,15 @@ service cloud.firestore {
       allow read: if isAdmin();
     }
 
+    // 앱 관리자가 앱에서 고친 업데이트 노트(문서 하나). 허용된 계정은 읽고, 관리자만 쓴다
+    match /releaseNotes/edits {
+      allow get: if allowed();
+      allow create, update: if isAdmin()
+        && request.resource.data.keys().hasOnly(['items', 'updatedAt'])
+        && request.resource.data.items is map && request.resource.data.items.size() <= 500
+        && request.resource.data.updatedAt == request.time;
+    }
+
     // 쿠폰은 본인 uid 경로에서만, 허용된 계정만
     match /users/{uid}/{document=**} {
       allow read, write: if allowed() && request.auth.uid == uid;
