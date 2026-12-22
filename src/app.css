@@ -301,3 +301,78 @@ body:has(.update-bar) #toast{bottom:calc(var(--tabbar-h) + 16px + 66px)}
 .phrasefield{margin-top:14px}
 .phrasefield input{text-align:center}
 .alert .al-actions button:disabled{color:var(--label-tertiary);cursor:default}
+
+/* 앱 관리자 화면의 탭, 사용량(유통기한 앱의 사용량 탭과 같은 이름을 쓴다) */
+.admin-tabs{display:flex;margin:0 var(--layout-gutter) var(--sp-16);border-bottom:var(--outline)}
+.admin-tabs button{flex:1;min-height:var(--target-min);border:0;border-bottom:4px solid transparent;background:none;color:var(--label-tertiary);font:400 17px var(--font-display);cursor:pointer}
+.admin-tabs button[aria-selected="true"]{color:var(--ink);border-bottom-color:var(--accent)}
+#usage-panel,.usage-sheet{--ok:var(--sys-green);--warn:#B93A07;--bad:var(--urgent-ink);font:400 16px/1.45 var(--font-body);word-break:keep-all;font-variant-numeric:tabular-nums}
+#usage-panel p,.usage-sheet p{margin:0}
+#usage-panel b,#usage-panel strong,.usage-sheet b,.usage-sheet strong{font:400 1.05em var(--font-display)}
+#usage-panel .muted,.usage-sheet .muted{color:var(--label-secondary)}
+#usage-panel .small,.usage-sheet .small{font-size:14px}
+#usage-panel button:focus-visible,.admin-tabs button:focus-visible{outline:3px solid var(--ring);outline-offset:-3px}
+#usage-panel .usage-top{margin-bottom:8px}
+#usage-panel .usage-sub{margin-bottom:12px}
+#usage-panel .usage-empty{padding:48px 0;text-align:center}
+#usage-panel .usage-error{padding:24px 0;color:var(--bad)}
+#usage-panel .usage-warn,.usage-sheet .usage-warn{margin:8px 0;padding:8px 12px;border:var(--stroke-thin) solid var(--ink);border-radius:var(--r-sm);background:var(--box-lemon);color:var(--ink);overflow-wrap:anywhere}
+.usage-pick{display:flex;align-items:center;gap:10px;margin:0 0 12px;font:400 16px var(--font-display)}
+.usage-pick select{flex:1;min-width:0;min-height:var(--target-min);padding:6px 10px;border:var(--outline);border-radius:var(--r-md);background:var(--surface);color:var(--ink);font-family:var(--font-body)}
+.usage-summary{display:flex;flex-direction:column;gap:8px;margin:0 0 14px;padding:14px var(--sp-16);background:var(--surface);border:var(--outline);border-radius:var(--r-lg);box-shadow:var(--elev-1)}
+.usage-summary-top,.usage-item-head,.usage-detail-big,.billing-total,.billing-sku-head{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+#usage-panel .billing-net{color:var(--ok);font-size:24px;white-space:nowrap}
+#usage-panel .billing-net.due{color:var(--bad)}
+#usage-panel .usage-ok{color:var(--ok);font-size:15px}
+#usage-panel .usage-alert{display:flex;justify-content:space-between;align-items:center;gap:8px;width:100%;min-height:var(--target-min);margin:0;padding:8px 12px;border:var(--stroke-thin) solid currentColor;border-radius:var(--r-sm);font:400 16px var(--font-display);text-align:left}
+#usage-panel .usage-alert.warn{background:#FFF1E6;color:var(--warn)}
+#usage-panel .usage-alert.danger{background:#FDECEE;color:var(--bad)}
+.usage-seg{display:flex;gap:8px;margin:0 0 16px}
+.usage-seg button{flex:1;min-height:var(--target-min);border:var(--outline);border-radius:var(--r-full);background:var(--surface);color:var(--ink);font:400 16px var(--font-display);cursor:pointer}
+.usage-seg button.on{background:var(--primary);color:var(--on-primary)}
+.usage-scope-group + .usage-scope-group{margin-top:26px}
+.usage-group{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px;margin:0 0 10px;font-size:17px;font-weight:400}
+.usage-group small{font-size:14px;color:var(--label-secondary)}
+.usage-svc + .usage-svc,.usage-month-table{margin-top:14px}
+.usage-svc-title{margin:0 2px 6px;font:400 16px var(--font-display)}
+.usage-items,.usage-plain,.usage-jobs,.billing-skus{list-style:none;margin:0;padding:0}
+.usage-items{background:var(--surface);border:var(--outline);border-radius:var(--r-lg);overflow:hidden}
+.usage-items li + li{border-top:var(--stroke-thin) solid var(--separator)}
+.usage-item{display:flex;flex-direction:column;gap:7px;width:100%;padding:12px 14px;border:0;background:none;color:var(--ink);font:inherit;text-align:left;cursor:pointer}
+.usage-item:active{background:var(--surface-tertiary)}
+.usage-label{font:400 16px var(--font-display)}
+.usage-item-right{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.usage-pct{font:400 17px var(--font-display);white-space:nowrap}
+.usage-pct.ok{color:var(--ok)} .usage-pct.warn{color:var(--warn)} .usage-pct.danger{color:var(--bad)}
+.usage-chev{color:var(--label-tertiary);font-size:20px;line-height:1}
+.usage-track{width:100%;height:9px;border-radius:var(--r-full);background:var(--fill-2);overflow:hidden}
+.usage-fill{height:100%;border-radius:var(--r-full)}
+.usage-fill.ok{background:var(--ok)} .usage-fill.warn{background:var(--accent)} .usage-fill.danger{background:var(--urgent)}
+.usage-item-sub{font-size:14px;color:var(--label-secondary)}
+#usage-panel .usage-hint,#usage-panel .usage-note{margin:12px 2px 0}
+.usage-sheet{display:flex;flex-direction:column;gap:10px}
+.usage-sheet > *{flex:none}
+.usage-sheet .grabber{margin-bottom:0}
+.usage-sheet-head{display:flex;justify-content:space-between;align-items:center;gap:12px}
+.usage-sheet-head .sh-title{margin:0}
+.usage-detail-big b{font-size:21px}
+.usage-dl{display:grid;grid-template-columns:auto 1fr;gap:8px 14px;margin:4px 0;font-size:15px}
+.usage-dl dt{color:var(--label-secondary);white-space:nowrap}
+.usage-dl dd{margin:0;text-align:right}
+.usage-days{margin-top:8px}
+.usage-days summary{display:flex;align-items:center;min-height:var(--target-min);font:400 16px var(--font-display);text-decoration:underline;text-underline-offset:4px;cursor:pointer}
+.usage-table{width:100%;border-collapse:collapse;font-size:15px}
+.usage-table th,.usage-table td{padding:7px 4px;border-bottom:var(--stroke-thin) solid var(--separator);font-weight:400;text-align:right;white-space:nowrap}
+.usage-table th:first-child{text-align:left}
+.usage-table thead th{color:var(--label-secondary);font-size:14px}
+.usage-table td.warn{background:#FFF1E6;color:var(--warn)} .usage-table td.danger{background:#FDECEE;color:var(--bad)}
+.usage-table + p{margin-top:8px!important}
+.usage-table-wrap{overflow-x:auto}
+.usage-month-grid{font-size:14px}
+.usage-plain li{display:flex;justify-content:space-between;gap:8px;padding:4px 0;font-size:15px}
+.usage-jobs li,.billing-skus li{display:flex;flex-direction:column;gap:2px;padding:10px 12px;border:var(--stroke-thin) solid var(--separator-opaque);border-radius:var(--r-md);background:var(--surface)}
+.usage-jobs li + li,.billing-skus li + li{margin-top:8px}
+.usage-job-head{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.usage-paused,.usage-bad{padding:1px 8px;border-radius:var(--r-full);background:var(--box-lemon);font-size:13px}
+.usage-bad{background:#FDECEE;color:var(--bad)}
+#usage-panel .billing-calc{margin:4px 0}
