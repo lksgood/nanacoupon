@@ -36,7 +36,7 @@ import { findUpdate, applyUpdate, CHECK_EVERY_MS } from './lib/appUpdate.js';
 import { syncNow, needsSync, pendingCount, lastSyncAt } from './lib/syncRunner.js';
 import { tidyServer } from './lib/tombstones.js';
 import { fetchPhoto, movePhotos, stopMovingPhotos, forgetStorageProblem, photoCounts, storageProblem, problemText } from './lib/photoStore.js';
-import { lockPage, scrollToTop } from './lib/appShell.js';
+import { lockPage, revealField, scrollToTop } from './lib/appShell.js';
 import { suggestProductRegion, findParts, partAt, squareAround } from './lib/product.js';
 import { guardScroll } from './lib/scrollGuard.js';
 
@@ -547,8 +547,7 @@ function adminHtml() {
     ? `<ul class="list is-inset">${toggleRow('screenHud', '화면 크기 값 띄우기', state.settings.screenHud)}</ul>
     <div class="section-footer">켜면 어느 화면에서나 맨 위에 값이 떠요. 화면이 틀어지면 그대로 캡처해 주세요. 이 폰에만 적용돼요.</div>`
     : '<div class="pad" id="usage-panel"></div>';
-  return `<div class="navbar"><button class="btn btn-icon" data-action="back" aria-label="뒤로">${ico('back')}</button><span class="nb-title">앱 관리자</span></div>
-    <div class="admin-tabs" role="tablist" aria-label="앱 관리자 탭">${ADMIN_TABS.map(([id, label]) => `<button role="tab" aria-selected="${state.adminTab === id}" data-action="admin-tab" data-tab="${id}">${label}</button>`).join('')}</div>${body}`;
+  return { top: backBar('앱 관리자'), body: `<div class="admin-tabs" role="tablist" aria-label="앱 관리자 탭">${ADMIN_TABS.map(([id, label]) => `<button role="tab" aria-selected="${state.adminTab === id}" data-action="admin-tab" data-tab="${id}">${label}</button>`).join('')}</div>${body}` };
 }
 const usagePanel = createUsagePanel({ overlay: $overlay, closeOverlay, source: fb });
 const usageOpen = () => state.gate === 'app' && state.view?.type === 'admin' && state.adminTab === 'usage';
@@ -591,9 +590,8 @@ function settingsHtml() {
 function notesHtml() {
   const items = mergeNotes(releases, state.noteEdits).map((r) => `<div class="section-header"><span>v${esc(r.version)}${r.version === __VERSION__ ? ' · 현재 버전' : ''} <small class="nw">${esc(formatDate(r.date))}</small></span>${state.admin ? `<button class="btn btn-bordered btn-sm" data-action="note-edit" data-v="${esc(r.version)}" aria-label="v${esc(r.version)} 수정">수정</button>` : ''}</div>
     <ul class="list is-inset"><li class="row"><span><b>${esc(r.title)}</b>${r.changes.map((c) => `<span class="sub">· ${esc(c)}</span>`).join('')}</span></li></ul>`).join('');
-  return `<div class="navbar"><button class="btn btn-icon" data-action="back" aria-label="뒤로">${ico('back')}</button><span class="nb-title">업데이트 노트</span></div>
-    <div class="section-footer">현재 버전 v${esc(__VERSION__)} · 빌드 ${esc(BUILD_LABEL)}</div>
-    ${state.admin ? '<div class="pad"><button class="btn btn-bordered btn-block" data-action="note-add">새 버전 추가</button></div>' : ''}${items || '<div class="empty"><div class="t-title3">기록이 아직 없어요</div></div>'}`;
+  return { top: backBar('업데이트 노트'), body: `<div class="section-footer">현재 버전 v${esc(__VERSION__)} · 빌드 ${esc(BUILD_LABEL)}</div>
+    ${state.admin ? '<div class="pad"><button class="btn btn-bordered btn-block" data-action="note-add">새 버전 추가</button></div>' : ''}${items || '<div class="empty"><div class="t-title3">기록이 아직 없어요</div></div>'}` };
 }
 const redrawNotes = () => { if (state.view?.type === 'notes') render(); };
 // 화면을 열 때마다 고친 것을 한 번 받는다. 못 받으면 폰에 남은 것이나 앱에 든 노트를 그대로 보여 준다
@@ -671,7 +669,7 @@ function openNoteEditor(version) {
 /* ---------- 화면: 상세 ---------- */
 async function detailHtml(id) {
   const c = state.coupons.find((x) => x.id === id);
-  if (!c) return `<div class="empty"><div class="t-title3">쿠폰을 찾을 수 없어요</div><button class="btn btn-bordered" data-action="back">돌아가기</button></div>`;
+  if (!c) return { top: backBar('쿠폰 상세'), body: '<div class="empty"><div class="t-title3">쿠폰을 찾을 수 없어요</div></div>' };
   const { u, label } = couponMeta(c);
   const trashed = c.status === 'trashed';
   const badge = u === 'none' ? '' : `<span class="dday is-${u}" style="font-size:var(--fs-sub);padding:4px 11px 2px;border-width:2px">${esc(label)}</span>`;
@@ -697,9 +695,8 @@ async function detailHtml(id) {
   const keys = DETAIL_BLOCKS.filter((k) => blocks[k]);
   const parts = keys.map((k) => blocks[k]);
   parts.splice(barcodeIndex(keys, c.barcodeAfter), 0, barcode);
-  return `<div class="navbar"><button class="btn btn-icon" data-action="back" aria-label="뒤로">${ico('back')}</button><span class="nb-title">쿠폰 상세</span>
-      <button class="btn btn-icon ${c.isFavorite ? 'is-on' : ''}" data-action="fav" data-id="${esc(c.id)}" aria-pressed="${!!c.isFavorite}" aria-label="즐겨찾기" ${trashed ? 'disabled' : ''}>${ico('star')}</button></div>
-    <div class="pad"><div class="dblocks" id="dblocks">${parts.join('')}</div></div>`;
+  return { top: backBar('쿠폰 상세', `<button class="btn btn-icon ${c.isFavorite ? 'is-on' : ''}" data-action="fav" data-id="${esc(c.id)}" aria-pressed="${!!c.isFavorite}" aria-label="즐겨찾기" ${trashed ? 'disabled' : ''}>${ico('star')}</button>`),
+    body: `<div class="pad"><div class="dblocks" id="dblocks">${parts.join('')}</div></div>` };
 }
 
 /* ---------- 화면: 등록·수정 폼 ---------- */
@@ -756,8 +753,9 @@ function formHtml(v) {
   const d = v.draft;
   const idx = v.queue.length > 1 ? `<span class="t-footnote">${v.index + 1} / ${v.queue.length}</span>` : '';
   const field = (id, label, value, extra = '', help = '') => `<div class="field"><span class="lbl">${label}</span><label class="textfield"><input id="f-${id}" value="${esc(value)}" ${extra}></label>${help ? `<span class="help">${help}</span>` : ''}</div>`;
-  return `<div class="navbar is-material"><button class="btn btn-plain" data-action="form-cancel">취소</button><span class="nb-title">${v.editId ? '정보 고치기' : '쿠폰 확인'}</span><button class="btn btn-plain" data-action="form-save">저장</button></div>
-    <div class="pad mt stack">
+  return { top: `<div class="navbar"><button class="btn btn-plain" data-action="form-cancel">취소</button><span class="nb-title">${v.editId ? '정보 고치기' : '쿠폰 확인'}</span></div>`,
+    bottom: '<div id="form-err" class="err t-footnote" role="alert"></div><button class="btn btn-filled btn-lg btn-block" data-action="form-save">저장</button>',
+    body: `<div class="pad mt stack">
       ${idx}
       ${ocrNote(d)}
       ${d.dup ? `<div class="card" style="background:var(--box-lemon)"><div class="t-headline">이미 등록한 쿠폰일 수 있어요</div><div class="t-footnote" style="color:var(--ink)">같은 이미지가 있어요. 그래도 저장할 수 있어요.</div></div>` : ''}
@@ -771,11 +769,14 @@ function formHtml(v) {
       ${field('amount', '금액·내용', d.amount, 'placeholder="예: 5,000원" autocomplete="off"')}
       ${field('barcodeValue', '바코드 번호', d.barcodeValue, 'inputmode="numeric" autocomplete="off"')}
       <div class="field"><span class="lbl">메모</span><div class="texteditor"><textarea id="f-memo" placeholder="사용처나 메모를 적어 두세요">${esc(d.memo)}</textarea></div></div>
-      <div id="form-err" class="err t-footnote" style="color:var(--urgent-ink)"></div>
-    </div>`;
+    </div>` };
 }
 
 /* ---------- 렌더 ---------- */
+// 돌아갈 곳이 있는 화면은 { top, body, bottom }을 돌려준다. top(위쪽 줄)과 bottom(저장 버튼)은 .screen 밖에 그려서 스크롤해도 제자리에 있다
+function backBar(title, right = '') {
+  return `<div class="navbar"><button class="btn btn-icon" data-action="back" aria-label="뒤로">${ico('back')}</button><span class="nb-title">${title}</span>${right}</div>`;
+}
 function tabbarHtml() {
   const trashN = state.coupons.filter((c) => c.status === 'trashed').length;
   const tab = (id, icon, label, badge = 0, add = false) => `<button class="tab" ${state.tab === id && !add ? 'aria-current="page"' : ''} data-action="${add ? 'add' : 'tab'}" data-tab="${id}" ${add ? 'aria-label="쿠폰 추가"' : ''}><span class="pip">${ico(icon)}${badge ? `<span class="badge">${badge}</span>` : ''}</span>${label}</button>`;
@@ -825,6 +826,7 @@ async function render() {
   else if (state.tab === 'settings') html = settingsHtml();
   else html = homeHtml();
   if (seq !== renderSeq) return; // 더 최근 렌더가 있으면 버린다
+  const { top = '', body, bottom = '' } = typeof html === 'string' ? { body: html } : html;
   const q = document.getElementById('q');
   const hadFocus = q && document.activeElement === q;
   const caret = hadFocus ? q.selectionStart : 0;
@@ -832,9 +834,11 @@ async function render() {
   let screen = $app.querySelector(':scope > .screen');
   if (!screen) { $app.innerHTML = '<main class="screen"></main>'; screen = $app.firstElementChild; }
   const keepScroll = screen.scrollTop;
-  $app.querySelector(':scope > .tabbar-wrap')?.remove();
-  screen.className = `screen ${tabbar ? 'has-tabbar' : ''} ${tabbar && state.update ? 'has-update' : ''}`;
-  screen.innerHTML = html;
+  $app.querySelectorAll(':scope > :not(.screen)').forEach((el) => el.remove());
+  screen.className = `screen ${top ? 'has-topbar' : ''} ${tabbar ? 'has-tabbar' : ''} ${tabbar && state.update ? 'has-update' : ''}`;
+  screen.innerHTML = body;
+  if (top) screen.insertAdjacentHTML('beforebegin', `<header class="topbar">${top}</header>`);
+  if (bottom) screen.insertAdjacentHTML('afterend', `<div class="savebar">${bottom}</div>`);
   if (usageOpen()) usagePanel.mount(document.getElementById('usage-panel'));
   if (tabbar) screen.insertAdjacentHTML('afterend', `<div class="tabbar-wrap">${updateBarHtml()}${tabbarHtml()}</div>`);
   if (hadFocus) { const n = document.getElementById('q'); n?.focus(); n?.setSelectionRange(caret, caret); }
@@ -1040,10 +1044,17 @@ function readForm() {
   const g = (id) => document.getElementById(`f-${id}`)?.value ?? '';
   return { productName: g('productName'), issuer: g('issuer'), expiryDate: g('expiryDate'), amount: g('amount'), barcodeValue: g('barcodeValue').replace(/\s+/g, ''), memo: g('memo') };
 }
+let saving = false; // 저장하는 동안 또 눌러도 두 번 등록하지 않는다
 async function saveForm() {
+  if (saving) return;
+  saving = true;
+  try { await saveDraft(); } finally { saving = false; }
+}
+async function saveDraft() {
   const v = state.view;
   const f = readForm();
   const err = document.getElementById('form-err');
+  err.textContent = '';
   if (f.expiryDate && !isValidDateStr(f.expiryDate)) { err.textContent = '날짜를 다시 확인해 주세요'; return; }
   if (!f.productName.trim() && !f.barcodeValue && !v.draft.imageBlob) { err.textContent = '이름이나 바코드 번호를 적어 주세요'; return; }
   try {
@@ -1661,5 +1672,10 @@ function onStatusTap() {
   const screen = $app.querySelector(':scope > .screen');
   if (screen) scrollToTop(screen, { smooth: !window.matchMedia('(prefers-reduced-motion: reduce)').matches });
 }
-lockPage({ onStatusTap: navigator.standalone === true ? onStatusTap : null }); // navigator.standalone은 iPhone 홈 화면 앱에서만 true
+// 키보드가 뜨거나 다음 칸으로 넘어가면, 적는 칸이 저장 버튼이나 위쪽 줄 뒤에 숨지 않게 한다
+function onKeyboard(field) {
+  const screen = field?.closest('.screen');
+  if (screen && $app.querySelector(':scope > .savebar')) revealField(screen, field.closest('.textfield, .texteditor') || field);
+}
+lockPage({ onKeyboard, onStatusTap: navigator.standalone === true ? onStatusTap : null }); // navigator.standalone은 iPhone 홈 화면 앱에서만 true
 boot();
