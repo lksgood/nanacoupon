@@ -138,8 +138,7 @@ button,input,textarea,select{font:inherit;color:inherit}
 .dday.is-urgent{background:var(--urgent);color:var(--on-urgent)}
 .dday.is-soon{background:var(--soon);color:var(--on-soon)}
 .dday.is-later{background:var(--later);color:var(--on-later)}
-/* 고른 버튼(남색 알약)처럼 보이지 않게 모서리를 각지게 한다 */
-.dday.is-expired{background:var(--expired);color:var(--on-expired);border-radius:var(--r-xs)}
+.dday.is-expired{background:var(--expired);color:var(--on-expired)}
 .dday-block{display:flex;align-items:center;justify-content:center;width:62px;height:40px;border:var(--outline);border-radius:var(--r-md);font:400 var(--fs-h3) var(--font-display)}
 .dday-block.is-urgent{background:var(--urgent);color:var(--on-urgent)} .dday-block.is-soon{background:var(--soon);color:var(--on-soon)} .dday-block.is-later{background:var(--later);color:var(--on-later)}
 .dday-block.is-expired{background:var(--expired);color:var(--on-expired);font-size:var(--fs-sub)}
