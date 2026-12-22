@@ -31,6 +31,7 @@ import { syncNow, needsSync, pendingCount, lastSyncAt } from './lib/syncRunner.j
 import { tidyServer } from './lib/tombstones.js';
 import { fetchPhoto, movePhotos, stopMovingPhotos, forgetStorageProblem, photoCounts, storageProblem, problemText } from './lib/photoStore.js';
 import { keepViewport } from './lib/viewportKeeper.js';
+import { guardScroll } from './lib/scrollGuard.js';
 
 const $app = document.getElementById('app');
 const $overlay = document.getElementById('overlay');
@@ -117,6 +118,7 @@ document.addEventListener('error', async (e) => {
 const $lock = document.createElement('div');
 $lock.id = 'lock'; $lock.hidden = true;
 document.body.appendChild($lock);
+[$overlay, $lock].forEach(guardScroll);
 const pinPad = (opts) => pinPadImpl({ root: $lock, min: PIN_MIN, max: PIN_MAX, ...opts });
 
 let lockTries = 0; let lockFailAt = null; let lockOpen = false;
@@ -951,6 +953,7 @@ function pickSquare(blob, initial) {
     $overlay.innerHTML = `<div class="viewer cropper"><div class="vbar" style="justify-content:space-between"><button class="btn btn-plain" style="color:#fff" data-c="cancel">취소</button><span class="t-headline" style="color:#fff;align-self:center">상품 부분 고르기</span><button class="btn btn-plain" style="color:#fff" data-c="ok">적용</button></div>
       <div class="cropstage"><div class="cropwrap"><img src="${url}" alt="쿠폰 원본" draggable="false"><div class="cropbox" aria-label="상품 이미지 영역"><i class="chd" data-h="nw"></i><i class="chd" data-h="ne"></i><i class="chd" data-h="sw"></i><i class="chd" data-h="se"></i></div></div></div>
       <div class="cropctl"><span style="color:#fff;font:400 15px var(--font-body)">칸 안을 끌면 옮겨지고, 모서리 점을 끌거나 두 손가락으로 벌리면 커져요</span></div></div>`;
+    document.activeElement?.blur?.(); // 입력하다 눌렀으면 키보드를 닫는다. 열려 있으면 화면이 밀린 채 뜬다
     const wrap = $overlay.querySelector('.cropwrap');
     const box = $overlay.querySelector('.cropbox');
     const draw = () => {
