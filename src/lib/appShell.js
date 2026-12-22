@@ -22,11 +22,15 @@ const QUIET = 400; // 키보드나 화면 크기가 바뀐 뒤 이만큼은 누�
 const QUIET_TOUCH = 100; // 손을 뗐거나 자리를 되돌린 직후
 const PUT_BACK = 300; // 맨 위로 가는 iOS 움직임이 끝난 뒤 1px 자리로 돌린다
 
-export function lockPage({ win = window, onStatusTap = null } = {}) {
+// 키보드가 떠 있는 동안에는 --kb(가린 높이)와 --pan(iOS가 화면을 밀어 올린 거리)을 적어 둔다. 저장 버튼이 있는 화면은
+// 이 값으로 보이는 부분에 꼭 맞춘다(app.css). 그 뒤 적는 칸을 onKeyboard로 알려 준다
+export function lockPage({ win = window, onStatusTap = null, onKeyboard = null } = {}) {
   const doc = win.document;
   const root = doc.documentElement;
   const vv = win.visualViewport;
   let kb = 0;
+  let pan = 0;
+  let field = null;
   const rest = onStatusTap ? 1 : 0; // 페이지가 늘 머무는 자리
   let atRest = false;
   let touching = false;
@@ -42,7 +46,15 @@ export function lockPage({ win = window, onStatusTap = null } = {}) {
     if (next !== kb) { // 키보드에 가린 아래쪽 칸까지 스크롤할 수 있게 그만큼 여백을 준다
       kb = next;
       if (kb) root.style.setProperty('--kb', `${kb}px`); else root.style.removeProperty('--kb');
+      root.classList.toggle('kb-open', kb > 0);
+      field = null;
     }
+    const moved = kb ? Math.min(kb, Math.max(0, Math.round(win.scrollY + vv.offsetTop) - rest)) : 0;
+    if (moved !== pan) {
+      pan = moved;
+      if (pan) root.style.setProperty('--pan', `${pan}px`); else root.style.removeProperty('--pan');
+    }
+    if (kb && field !== doc.activeElement) { field = doc.activeElement; onKeyboard?.(field); }
     // 입력칸을 보여 주려고 iOS가 페이지를 올리는 것만 허용하고, 입력이 끝나면 바로 처음 자리로 둔다
     if (typing) { atRest = false; return; }
     if (rest && win.scrollY <= 0) { // 0으로 올라간 것은 누르기일 수 있어서 잠시 뒤에 돌린다
@@ -84,6 +96,16 @@ export function lockPage({ win = window, onStatusTap = null } = {}) {
     doc.removeEventListener('touchstart', onTouchStart, { capture: true });
     on.forEach(([t, name]) => t.removeEventListener(name, update)); doc.removeEventListener('focusout', later);
   };
+}
+
+// 적는 칸이 스크롤 칸 밖에 걸쳐 있으면 보이는 데까지만 옮긴다. 칸이 더 크면 윗부분을 보여 준다
+export function revealField(screen, field, gap = 12) {
+  const view = screen.getBoundingClientRect();
+  const box = field.getBoundingClientRect();
+  const below = box.bottom + gap - view.bottom;
+  const above = box.top - gap - view.top;
+  if (above < 0) screen.scrollTop += above;
+  else if (below > 0) screen.scrollTop += Math.min(below, above);
 }
 
 // 칸을 맨 위로 올린다. iPhone은 손을 뗀 뒤 저절로 미끄러지거나 끝에서 튕기는 동안에는 이 명령을 무시해서,
