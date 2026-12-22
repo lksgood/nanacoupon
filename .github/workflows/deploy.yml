@@ -105,13 +105,13 @@ jobs:
           GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/sa.json" npx --yes firebase-tools@14.27.0 deploy --only firestore:rules,storage --project nanacoupon --non-interactive
       - name: 색인 배포
         if: env.SA != ''
-        continue-on-error: true
         run: GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/sa.json" npx --yes firebase-tools@14.27.0 deploy --only firestore:indexes --project nanacoupon --non-interactive
       - name: 알림 서버 함수 배포
         if: env.SA != ''
-        continue-on-error: true
         run: |
           npm --prefix functions install --no-audit --no-fund
+          # 배포할 때마다 쌓이는 옛 함수 이미지를 하루 뒤 지운다(보관 요금 막기). 없으면 deploy가 실패로 끝난다
+          GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/sa.json" npx --yes firebase-tools@14.27.0 functions:artifacts:setpolicy --location asia-northeast3 --days 1 --force --project nanacoupon --non-interactive
           GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/sa.json" npx --yes firebase-tools@14.27.0 deploy --only functions --project nanacoupon --non-interactive
       - name: 건너뜀 안내
         if: env.SA == ''
