@@ -39,3 +39,9 @@ export function groupDigits(v) {
   if (!v) return '';
   return /^\d+$/.test(v) ? v.replace(/(\d{4})(?=\d)/g, '$1 ') : v;
 }
+
+// 크게 볼 때 막대를 화면에 맞춰 늘여도 되는지. 막대 바코드는 가로·세로 비율이 달라져도 똑같이 읽히지만
+// QR 같은 2차원 코드나 원본 전체 보기는 비율을 지켜야 한다. 종류를 모르면 늘이지 않는다.
+export function canStretchBarcode(c) {
+  return !!c?.barcodeRegion && c.displayMode !== 'full' && !!c.barcodeType && !/QR|Matrix|Aztec|PDF417|Maxi/i.test(c.barcodeType);
+}

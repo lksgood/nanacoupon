@@ -106,29 +106,35 @@ input[type=date]{min-height:30px;font:400 16px var(--font-body)}
 .cropbox .chd[data-h=sw]{left:-13px;bottom:-13px}.cropbox .chd[data-h=se]{right:-13px;bottom:-13px}
 .cropctl span{text-align:center;display:block}
 
-/* 바코드 가로 크게 보기: iOS 홈 화면 앱은 화면 회전 고정을 못 풀어서, 화면을 직접 90도 돌려 그린다 */
-.bcfull{position:fixed;inset:0;background:#fff;z-index:60;overflow:hidden}
-.bcrot{position:absolute;top:0;left:100vw;width:100vh;height:100vw;transform-origin:top left;transform:rotate(90deg);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:0;padding:1vw 1.5vh}
-.bcrot img{flex:1 1 auto;min-height:0;width:100%;object-fit:contain;display:block}
-.bcnum{font:400 clamp(20px,5.5vw,44px) var(--font-body);letter-spacing:.1em;color:#000;line-height:1.2;flex:none}
-.bchint{font:400 12px var(--font-body);color:#999;flex:none}
+/* 바코드 가로 크게 보기: iOS 홈 화면 앱은 화면 회전 고정을 못 풀어서, 화면을 직접 90도 돌려 그린다.
+   iOS는 100vh에 상태표시줄 높이까지 넣어서 아래로 밀리므로, 실제 화면 상자(cqw/cqh)를 기준으로 잰다.
+   안내와 번호 줄의 높이를 같게 해서 막대가 정확히 가운데 오고, 막대 양 끝은 계산대에서 읽히게 흰 여백을 남긴다 */
+.bcfull{position:fixed;inset:var(--safe-top) 0 0;box-shadow:0 0 0 100px #fff;container-type:size;background:#fff;z-index:60;overflow:hidden}
+.bcrot{position:absolute;top:0;left:100cqw;width:100cqh;height:100cqw;transform-origin:top left;transform:rotate(90deg);display:grid;grid-template-rows:32px minmax(0,1fr) 32px;gap:6px;padding:8px 3.6cqh;justify-items:center;align-items:center}
+.bcrot img{width:100%;height:100%;min-height:0;object-fit:contain;display:block}
+.bcrot img.is-bars{object-fit:fill}
+.bcnum{font:400 26px/32px var(--font-body);letter-spacing:.1em;color:#000;white-space:nowrap}
+.bchint{font:400 14px/32px var(--font-body);color:#767676}
 .barcode-img{cursor:zoom-in}
 
-/* 앱 잠금: 화면을 꽉 채우고 숫자판이 남는 높이를 나눠 가져요. 누르는 즉시 반응하도록 transition 없음 */
+/* 앱 잠금: 화면을 꽉 채우고 안내와 숫자판을 가운데 모아요. 누르는 즉시 반응하도록 transition 없음 */
 #lock{position:fixed;inset:0;z-index:200;background:var(--bg,#F0E8FF);display:flex;justify-content:center;overflow:hidden;touch-action:manipulation;-webkit-user-select:none;user-select:none}
 #lock[hidden]{display:none}
-.lockbox{width:100%;max-width:520px;height:100%;padding:calc(var(--safe-top) + 32px) 20px calc(20px + var(--safe-bottom));display:flex;flex-direction:column;align-items:center;gap:16px;text-align:center}
-.lk-head{display:flex;flex-direction:column;align-items:center;gap:12px;flex:none;padding-top:4vh}
+.lockbox{width:100%;max-width:520px;height:100%;padding:calc(var(--safe-top) + 16px) 24px calc(16px + var(--safe-bottom));display:flex;flex-direction:column;align-items:center;justify-content:center;gap:clamp(16px,5vh,44px);text-align:center}
+.lk-head{display:flex;flex-direction:column;align-items:center;gap:12px;flex:none}
 .lk-head .t-title2{font-size:28px}
 .lk-head .t-footnote{font-size:17px;min-height:24px}
-.pindots{display:flex;gap:16px;height:28px;align-items:center;margin-top:8px}
-.pindots i{width:20px;height:20px;border-radius:50%;border:2px solid var(--ink);background:transparent}
+.lk-head .t-footnote.is-error{color:var(--urgent-ink)}
+.pindots{display:flex;gap:18px;height:24px;align-items:center;margin-top:4px}
+.pindots i{width:18px;height:18px;border-radius:50%;border:2px solid var(--ink);background:transparent}
 .pindots i.on{background:var(--ink)}
-.pindots i.opt{width:16px;height:16px;opacity:.6}
-.pinpad{display:grid;grid-template-columns:repeat(3,1fr);grid-template-rows:repeat(4,1fr);gap:12px;width:100%;flex:1;min-height:0}
-.pinpad button{height:auto;min-height:0;border-radius:var(--r-lg);border:var(--outline);background:#fff;font:400 34px var(--font-display);color:var(--ink);touch-action:manipulation;transition:none}
+.pindots i.opt{width:14px;height:14px;opacity:.6}
+.pinpad{display:grid;grid-template-columns:repeat(3,84px);grid-auto-rows:clamp(52px,9vh,72px);gap:clamp(8px,1.8vh,16px) 22px;flex:none}
+.pinpad button{border-radius:var(--r-lg);border:var(--outline);background:#fff;font:400 42px/1 var(--font-display);color:var(--ink);touch-action:manipulation;transition:none}
+.pinpad button.fn{border-color:transparent;background:transparent;font-size:22px}
+.pinpad button.fn[data-k=b]{font-size:30px}
 .pinpad button:active{background:var(--box-lemon)}
-.lockbox>.btn{flex:none;transition:none}
+.lockbox>.btn{flex:none;width:296px;transition:none}
 
 /* 글자 자동 입력 안내 */
 .ocrnote{display:flex;align-items:center;gap:12px;background:var(--box-lemon)}
@@ -138,3 +144,26 @@ input[type=date]{min-height:30px;font:400 16px var(--font-body)}
 .textfield input::placeholder,.texteditor textarea::placeholder{font-family:var(--font-body);color:#A9A1BF;font-weight:400}
 .searchbar input{font-family:var(--font-display);color:var(--ink)}
 .searchbar input::placeholder{font-family:var(--font-body);color:#A9A1BF}
+
+/* ---- 여백: 글자와 아이콘이 테두리에 붙지 않게 ---- */
+/* 하단 탭: 높이를 고정하면 홈 막대 영역(safe-bottom)만큼 안쪽이 줄어 아이콘이 윗선을 넘는다. 내용 높이에 맞춰 늘어나게 둔다 */
+:root{--tabbar-h:calc(66px + max(10px, var(--safe-bottom)))}
+.tabbar{height:var(--tabbar-h);padding:10px var(--sp-8) max(10px, var(--safe-bottom))}
+.tabbar .tab{gap:4px;justify-content:flex-start}
+.tabbar .tab .pip{width:48px;height:32px}
+.tabbar .tab .badge{top:-3px;right:-3px}
+.screen{padding-bottom:calc(24px + var(--safe-bottom))}
+.screen.has-tabbar{padding-bottom:calc(var(--tabbar-h) + 28px)}
+#toast{bottom:calc(var(--tabbar-h) + 16px)}
+.navbar{padding-top:var(--sp-8);padding-bottom:var(--sp-8)}
+.navbar.is-large{padding-top:var(--sp-16);padding-bottom:var(--sp-12)}
+.couponbox{padding:12px 14px 12px 12px}
+.couponbox .txt{display:flex;flex-direction:column;gap:3px}
+.couponbox .brand:empty{display:none}
+.card{padding:14px var(--sp-16)}
+.list .row{padding-top:12px;padding-bottom:12px}
+.list .row .sub{margin-top:3px}
+.expiring{padding:var(--sp-16)}
+.giftbox .name{margin-top:10px}
+.list .row .sub{word-break:keep-all}
+.navbar + .pad > .barcode-box{margin-top:var(--sp-8)}

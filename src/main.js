@@ -16,8 +16,8 @@ import { recognizeText } from './lib/ocr.js';
 import { parseCoupon } from './lib/ocrParse.js';
 import { decideOwner } from './lib/account.js';
 import { pinPad as pinPadImpl } from './lib/pinpad.js';
-import { isValidPin, newSalt, hashPin, verifyPin, shouldLock, cooldownLeft, MAX_TRIES, PIN_MIN, PIN_MAX } from './lib/lock.js';
-import { initBarcode, detectBarcode, groupDigits } from './lib/barcode.js';
+import { isValidPin, newSalt, hashPin, verifyPin, shouldLock, cooldownLeft, MAX_TRIES, PIN_MIN, PIN_MAX, PIN_LENGTHS } from './lib/lock.js';
+import { initBarcode, detectBarcode, groupDigits, canStretchBarcode } from './lib/barcode.js';
 import { shrinkImage, decode, toImageData, suggestProductRegion, cropSquare, cropBarcode, sha256Hex, MAX_BYTES } from './lib/image.js';
 import * as fb from './lib/firebase.js';
 import { releases } from './lib/releaseNotes.js';
@@ -108,33 +108,42 @@ document.body.appendChild($lock);
 const pinPad = (opts) => pinPadImpl({ root: $lock, min: PIN_MIN, max: PIN_MAX, ...opts });
 
 let lockTries = 0; let lockFailAt = null; let lockOpen = false;
+// 자릿수를 저장하지 않던 때 정한 PIN은 한 번 맞게 누르면 자릿수를 기억해, 다음부터 그 자리에서 바로 확인한다
+async function rememberPinLength(pin) {
+  if (state.settings.lockLen === pin.length) return;
+  state.settings.lockLen = pin.length; await setSetting('lockLen', pin.length);
+}
 async function lockNow() {
   if (!state.settings.lockHash || lockOpen) return;
   lockOpen = true;
-  await pinPad({
-    title: '나나쿠폰', hint: 'PIN을 눌러 주세요',
-    check: async (pin) => {
+  const pin = await pinPad({
+    title: '나나쿠폰', hint: 'PIN을 눌러 주세요', length: state.settings.lockLen,
+    check: async (p, { probe }) => {
       const left = cooldownLeft(lockTries, lockFailAt, Date.now());
-      if (left > 0) return { ok: false, msg: `${Math.ceil(left / 1000)}초 뒤에 다시 해 보세요` };
-      if (await verifyPin(pin, state.settings.lockSalt, state.settings.lockHash)) { lockTries = 0; lockFailAt = null; return { ok: true }; }
+      if (left > 0) return { ok: false, stop: true, msg: `${Math.ceil(left / 1000)}초 뒤에 다시 해 보세요` };
+      if (await verifyPin(p, state.settings.lockSalt, state.settings.lockHash)) { lockTries = 0; lockFailAt = null; return { ok: true }; }
+      if (probe) return { ok: false };
       lockTries += 1; lockFailAt = Date.now();
       return { ok: false, msg: lockTries >= MAX_TRIES ? '여러 번 틀렸어요. 잠시 뒤에 해 보세요' : 'PIN이 달라요' };
     },
   });
   lockOpen = false;
+  await rememberPinLength(pin);
 }
 async function verifyCurrentPin(title) {
-  return pinPad({ title, hint: '지금 쓰는 PIN을 눌러 주세요', cancelable: true,
-    check: async (pin) => (await verifyPin(pin, state.settings.lockSalt, state.settings.lockHash)) ? { ok: true } : { ok: false, msg: 'PIN이 달라요' } });
+  const pin = await pinPad({ title, hint: '지금 쓰는 PIN을 눌러 주세요', cancelable: true, length: state.settings.lockLen,
+    check: async (p) => (await verifyPin(p, state.settings.lockSalt, state.settings.lockHash)) ? { ok: true } : { ok: false, msg: 'PIN이 달라요' } });
+  if (pin) await rememberPinLength(pin);
+  return pin;
 }
 async function setNewPin() {
-  const first = await pinPad({ title: '새 PIN', hint: `숫자 ${PIN_MIN}~${PIN_MAX}자리`, cancelable: true, check: async (pin) => isValidPin(pin) ? { ok: true } : { ok: false, msg: `숫자 ${PIN_MIN}~${PIN_MAX}자리로 정해 주세요` } });
+  const first = await pinPad({ title: '새 PIN', hint: '쓸 숫자를 눌러 주세요', cancelable: true, choices: PIN_LENGTHS, check: async (pin) => ({ ok: isValidPin(pin) }) });
   if (!first) return false;
-  const again = await pinPad({ title: 'PIN 한 번 더', hint: '같은 PIN을 다시 눌러 주세요', cancelable: true, check: async (pin) => pin === first ? { ok: true } : { ok: false, msg: '처음 누른 PIN과 달라요' } });
+  const again = await pinPad({ title: 'PIN 한 번 더', hint: '같은 PIN을 다시 눌러 주세요', cancelable: true, length: first.length, check: async (pin) => pin === first ? { ok: true } : { ok: false, msg: '처음 누른 PIN과 달라요' } });
   if (!again) return false;
   const salt = newSalt();
-  state.settings.lockSalt = salt; state.settings.lockHash = await hashPin(first, salt);
-  await setSetting('lockSalt', salt); await setSetting('lockHash', state.settings.lockHash);
+  state.settings.lockSalt = salt; state.settings.lockHash = await hashPin(first, salt); state.settings.lockLen = first.length;
+  await setSetting('lockSalt', salt); await setSetting('lockHash', state.settings.lockHash); await setSetting('lockLen', first.length);
   return true;
 }
 const LOCK_DELAYS = [[0, '바로'], [60, '1분 뒤'], [300, '5분 뒤'], [1800, '30분 뒤']];
@@ -149,6 +158,7 @@ async function loadSettings() {
   s.expFirst = await getSetting('expFirst', false);
   s.lockHash = await getSetting('lockHash', '');
   s.lockSalt = await getSetting('lockSalt', '');
+  s.lockLen = await getSetting('lockLen', 0); // PIN 자릿수. 0이면 모름(자릿수를 저장하기 전에 정한 PIN)
   s.lockDelay = await getSetting('lockDelay', 60); // 초
   s.ocrOn = await getSetting('ocrOn', true);
   s.notifOn = await getSetting('notifOn', false);
@@ -381,7 +391,7 @@ function settingsHtml() {
       ? `<li class="row clickable" data-action="lock-delay"><span>잠그는 시점<span class="sub">앱을 나갔다 돌아왔을 때</span></span><span class="trail">${esc((LOCK_DELAYS.find((d) => d[0] === s.lockDelay) || LOCK_DELAYS[1])[1])}</span></li>
          <li class="row clickable" data-action="lock-change"><span>PIN 바꾸기</span><span class="trail">${ico('chevron-right', 'ico--sm')}</span></li>
          <li class="row clickable" data-action="lock-off"><span>앱 잠금 끄기</span><span class="trail">${ico('chevron-right', 'ico--sm')}</span></li>`
-      : `<li class="row clickable" data-action="lock-on"><span>앱 잠금 켜기<span class="sub">PIN ${PIN_MIN}~${PIN_MAX}자리</span></span><span class="trail">${ico('chevron-right', 'ico--sm')}</span></li>`}</ul>
+      : `<li class="row clickable" data-action="lock-on"><span>앱 잠금 켜기<span class="sub">PIN ${PIN_LENGTHS.join('자리 또는 ')}자리</span></span><span class="trail">${ico('chevron-right', 'ico--sm')}</span></li>`}</ul>
     <div class="section-footer">화면을 가리는 잠금이에요. 폰에 저장된 이미지 파일 자체를 암호화하지는 않아요. PIN을 잊으면 앱을 지우고 다시 로그인해야 해요.</div>
     <div class="section-header">저장 공간</div><ul class="list is-inset">
       <li class="row"><span>앱 데이터 보호<span class="sub">${state.persisted === true ? '켜짐 (브라우저가 함부로 지우지 않아요)' : state.persisted === false ? '꺼짐 (공간이 부족하면 지워질 수 있어요)' : '확인 중'}</span></span></li>
@@ -946,7 +956,7 @@ document.addEventListener('click', async (e) => {
       const c = state.coupons.find((x) => x.id === id);
       const src = el.getAttribute('src');
       if (!c || !src) break;
-      $overlay.innerHTML = `<div class="bcfull" data-action="viewer-close"><div class="bcrot"><img src="${src}" alt="바코드 크게"><div class="bcnum">${c.barcodeValue ? esc(groupDigits(c.barcodeValue)) : ''}</div><div class="bchint">화면을 누르면 닫혀요</div></div></div>`;
+      $overlay.innerHTML = `<div class="bcfull" data-action="viewer-close"><div class="bcrot"><div class="bchint">화면을 누르면 닫혀요</div><img class="${canStretchBarcode(c) ? 'is-bars' : ''}" src="${src}" alt="바코드 크게"><div class="bcnum">${c.barcodeValue ? esc(groupDigits(c.barcodeValue)) : ''}</div></div></div>`;
       break;
     }
     case 'adjust-barcode': {
@@ -967,7 +977,8 @@ document.addEventListener('click', async (e) => {
     case 'lock-change': if (await verifyCurrentPin('PIN 바꾸기') && await setNewPin()) { toast('PIN을 바꿨어요'); render(); } break;
     case 'lock-off':
       if (await verifyCurrentPin('앱 잠금 끄기')) {
-        state.settings.lockHash = ''; state.settings.lockSalt = ''; await setSetting('lockHash', ''); await setSetting('lockSalt', '');
+        state.settings.lockHash = ''; state.settings.lockSalt = ''; state.settings.lockLen = 0;
+        await setSetting('lockHash', ''); await setSetting('lockSalt', ''); await setSetting('lockLen', 0);
         toast('앱 잠금을 껐어요'); render();
       }
       break;
