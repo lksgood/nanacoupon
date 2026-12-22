@@ -17,7 +17,7 @@ GPT·Codex·Claude와 사람이 작업 전에 읽는 공통 안내예요. 문서
 
 ## 기술 스택
 
-- 앱: Vite + 바닐라 JS(프레임워크 없음), 화면은 `src/main.js`에서 문자열로 그려요. 스타일은 `src/tokens.css`(디자인 시스템)와 `src/app.css`. 페이지는 스크롤하지 않고 `.screen` 칸만 스크롤해요. `position:fixed`와 `window.scrollTo`는 쓰지 않아요(`src/lib/appShell.js`)
+- 앱: Vite + 바닐라 JS(프레임워크 없음), 화면은 `src/main.js`에서 문자열로 그려요. 스타일은 `src/tokens.css`(디자인 시스템)와 `src/app.css`. 글자 크기는 `--fs-*`, 누르는 곳은 `--target-min`(44px) 이상만 써요(`test/typography.test.js`가 확인). 페이지는 스크롤하지 않고 `.screen` 칸만 스크롤해요. `position:fixed`와 `window.scrollTo`는 쓰지 않아요(`src/lib/appShell.js`)
 - 기기 저장: Dexie(IndexedDB). 기기가 항상 먼저고, 로그인하면 서버에 백업(평소에는 서버를 읽지 않음)
 - 바코드: zxing-wasm, 사진 글자 읽기: tesseract.js(첫 사용 때 약 12MB 내려받음)
 - 서버: Firebase(프로젝트 `nanacoupon`). Auth 구글 로그인, Firestore(서울, 쿠폰 정보), Storage(US-WEST1, 사진), 만료 알림용 Cloud Functions와 웹 푸시(FCM)

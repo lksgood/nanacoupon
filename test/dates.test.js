@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { daysLeft, urgency, formatDday, isValidDateStr, trashDaysLeft, isTrashDue, parseLooseDate, formatExpiry, formatDay, DAY_MS, hourLabel } from '../src/lib/dates.js';
+import { daysLeft, urgency, formatDday, isValidDateStr, trashDaysLeft, isTrashDue, parseLooseDate, formatDate, formatExpiry, formatDay, DAY_MS, hourLabel } from '../src/lib/dates.js';
 
 const at = (y, m, d, h = 12, mi = 0) => new Date(y, m - 1, d, h, mi);
 
@@ -44,6 +44,8 @@ describe('urgency / 표시', () => {
     expect(formatExpiry('2027-01-01')).toBe('2027.01.01 (금)까지');
     expect(formatExpiry('2028-02-29')).toBe('2028.02.29 (화)까지');
     expect(formatExpiry('2027-02-29')).toBe('기한 없음');
+    expect(formatDate('2026-12-22')).toBe('2026.12.22 (화)');
+    expect([formatDate('준비 중'), formatDate(undefined)]).toEqual(['준비 중', '']);
   });
 });
 
