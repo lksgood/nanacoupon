@@ -1,6 +1,7 @@
-// 앱 잠금: 4~6자리 PIN. 값 자체는 저장하지 않고 소금을 섞은 해시만 저장한다.
+// 앱 잠금: 새 PIN은 4자리나 6자리(예전에 정한 5자리도 계속 맞는다). 값 자체는 저장하지 않고 소금을 섞은 해시만 저장한다.
 export const PIN_MIN = 4;
 export const PIN_MAX = 6;
+export const PIN_LENGTHS = [4, 6]; // 새로 정할 때 고르는 자릿수
 export const MAX_TRIES = 5; // 이만큼 틀리면 잠깐 쉰다
 export const COOLDOWN_MS = 30 * 1000;
 
