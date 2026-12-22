@@ -16,11 +16,18 @@ export function daysBetween(fromDate, toDate) {
   return Math.round((Date.UTC(d, e - 1, f) - Date.UTC(a, b - 1, c)) / 86400000);
 }
 
-// 한 기기에 보낼 알림 문구. 보낼 게 없으면 null.
-// coupons: {id, productName, expiryDate, status}, device: {hour, threshold, timeZone}
+// 이 기기에 오늘 알릴 만료일들. 서버는 이 날짜의 쿠폰만 읽는다.
+export function alertDates(device, now) {
+  const { date } = localParts(now, device.timeZone);
+  const [y, m, d] = date.split('-').map(Number);
+  const plus = (n) => new Date(Date.UTC(y, m - 1, d + n)).toISOString().slice(0, 10);
+  return device.threshold > 0 ? [date, plus(device.threshold)] : [date];
+}
+
+// 한 기기에 보낼 알림 문구. 보낼 게 없으면 null. 알림 시각인 기기만 골라서 부른다.
+// coupons: {id, productName, expiryDate, status}, device: {threshold, timeZone}
 export function messageFor(device, coupons, now) {
-  const { hour, date } = localParts(now, device.timeZone);
-  if (hour !== device.hour) return null;
+  const { date } = localParts(now, device.timeZone);
   const live = coupons.filter((c) => c.status === 'active' && isDate(c.expiryDate));
   const today = live.filter((c) => daysBetween(date, c.expiryDate) === 0);
   const soon = live.filter((c) => device.threshold > 0 && daysBetween(date, c.expiryDate) === device.threshold);

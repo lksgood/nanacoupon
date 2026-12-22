@@ -79,3 +79,12 @@ describe('휴지통 날짜 표기', () => {
   it('월.일 (요일)', () => { expect(formatMonthDay(new Date(2026, 11, 21, 10).getTime())).toBe('12.21 (월)'); });
   it('값이 없으면 빈 문자열', () => { expect(formatMonthDay(undefined)).toBe(''); expect(formatMonthDay(NaN)).toBe(''); });
 });
+
+describe('서울 시각으로 바꾸기', () => {
+  it('0~23시가 이 기기 시간대와의 차이만큼 옮겨진다', async () => {
+    const { seoulHour } = await import('../src/lib/dates.js');
+    const now = new Date('2026-12-22T03:00:00Z');
+    const diff = 9 + now.getTimezoneOffset() / 60;
+    for (const h of [0, 9, 23]) expect(seoulHour(h, now)).toBe((((h + Math.floor(diff)) % 24) + 24) % 24);
+  });
+});

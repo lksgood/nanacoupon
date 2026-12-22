@@ -28,7 +28,7 @@ import * as fb from './lib/firebase.js';
 import { releases } from './lib/releaseNotes.js';
 import { findUpdate, applyUpdate, CHECK_EVERY_MS } from './lib/appUpdate.js';
 import { syncNow, needsSync, pendingCount, lastSyncAt } from './lib/syncRunner.js';
-import { tidyTombstones } from './lib/tombstones.js';
+import { tidyServer } from './lib/tombstones.js';
 import { fetchPhoto, movePhotos, stopMovingPhotos, forgetStorageProblem, photoCounts, storageProblem, problemText } from './lib/photoStore.js';
 import { keepViewport } from './lib/viewportKeeper.js';
 
@@ -202,7 +202,7 @@ const renderAfterSync = () => { if (state.view?.type !== 'form') render(); };
 async function autoSync() {
   if (!state.user) return;
   if (await needsSync(state.user.uid)) await runSync();
-  else if (navigator.onLine) await moveToStorage([]);
+  else if (navigator.onLine) await moveToStorage();
 }
 // 평소에는 바뀐 쿠폰을 서버에 백업만 하고, manual=true면 다른 기기에서 바뀐 것까지 받는다.
 // manual=true면 결과를 토스트로 알려 준다(설정의 "지금 동기화")
@@ -215,10 +215,10 @@ async function runSync(manual = false) {
   const hadNone = (await db.coupons.count()) === 0; // 새로 설치했거나 비운 폰이면 끝난 뒤 불러온 결과를 알려 준다
   if (manual) { toast('동기화 중…'); await forgetStorageProblem(); }
   renderAfterSync();
-  let tombstones = [];
+  let verified = null;
   try {
     const r = await withTimeout(syncNow(state.user.uid, { uploadOnly: !manual }), 60000);
-    tombstones = r.tombstones || [];
+    verified = r.verified;
     state.imagesPending = r.pendingImages || 0;
     if (r.failed?.length) state.syncError = `${r.failed.length}건을 동기화하지 못했어요 (${r.failed[0].error})`;
     if (hadNone && r.pulled > 0) {
@@ -238,20 +238,25 @@ async function runSync(manual = false) {
   await reload();
   await refreshPhotoCounts();
   renderAfterSync();
-  moveToStorage(tombstones);
+  moveToStorage(verified);
 }
 async function refreshPhotoCounts() {
   state.photos = { ...(await photoCounts()), problem: await storageProblem() };
 }
 // 쿠폰 동기화가 끝난 뒤 뒤에서 돈다. 설정 화면을 보고 있을 때만 숫자를 새로 그린다
-async function moveToStorage(tombstones) {
+let tidying = Promise.resolve();
+let erasing = false; // 서버 데이터를 지우는 중에는 묶음을 새로 만들지 않는다
+async function moveToStorage(verified) {
   if (!state.user) return;
   const { uid } = state.user;
   try {
     await movePhotos(uid);
     await refreshPhotoCounts();
   } catch (e) { console.warn('photo move failed', e); }
-  try { if (state.user?.uid === uid) await tidyTombstones(uid, tombstones); } catch (e) { console.warn('tidy failed', e); }
+  if (verified && state.user?.uid === uid && !erasing) {
+    tidying = tidyServer(uid, verified).catch((e) => console.warn('tidy failed', e));
+    await tidying;
+  }
   if (state.tab === 'settings' && !state.view) render();
 }
 
@@ -1218,7 +1223,9 @@ document.addEventListener('click', async (e) => {
       if (await confirmDialog({ title: '서버 데이터를 모두 지울까요?', message: '서버에 올려 둔 쿠폰과 이미지가 모두 지워져요. 이 폰의 쿠폰은 남지만 다른 기기에서는 사라져요. 되돌릴 수 없어요.', ok: '모두 지우기', destructive: true })
         && await confirmDialog({ title: '정말 지울까요?', message: '한 번 더 확인해요. 서버 데이터는 복구할 수 없어요.', ok: '지우기', destructive: true })) {
         try {
+          erasing = true;
           await stopMovingPhotos();
+          await tidying;
           const { count: n, storageError } = await fb.deleteAllUserData(state.user.uid);
           await markAllUnsent();
           if (storageError) { // 계정을 지우면 남은 사진을 지울 수 없게 되므로 로그인 기록은 남긴다
@@ -1230,7 +1237,7 @@ document.addEventListener('click', async (e) => {
           await setSetting('lastSyncAt', null);
           toast(`서버 데이터 ${n}건을 지웠어요${authGone ? '' : ' (로그인 기록은 남아 있어요)'}`);
           await fb.logout();
-        } catch (e) { toast(`지우지 못했어요 (${e?.code || e?.message || 'error'})`); }
+        } catch (e) { toast(`지우지 못했어요 (${e?.code || e?.message || 'error'})`); } finally { erasing = false; }
       }
       break;
     case 'sync': runSync(true); break;

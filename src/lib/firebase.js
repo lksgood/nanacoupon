@@ -2,7 +2,8 @@ import { initializeApp } from 'firebase/app';
 import { getAuth, deleteUser, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult, onAuthStateChanged, signOut } from 'firebase/auth';
 import { getMessaging, getToken, deleteToken, isSupported } from 'firebase/messaging';
 import { getStorage, ref, uploadBytes, getBytes, deleteObject, listAll } from 'firebase/storage';
-import { initializeFirestore, collection, getDocs, getDocsFromServer, getDocFromServer, doc, setDoc, updateDoc, deleteDoc, runTransaction, serverTimestamp, Timestamp, where, limit, query } from 'firebase/firestore';
+import { seoulHour } from './dates.js';
+import { initializeFirestore, collection, getDocs, getDocsFromServer, getCountFromServer, getDocFromServer, doc, setDoc, updateDoc, deleteDoc, runTransaction, serverTimestamp, Timestamp, Bytes, where, limit, query } from 'firebase/firestore';
 
 const env = import.meta.env;
 // 웹 앱 설정 값은 비밀이 아니라 화면에 그대로 들어가는 공개 값이에요(접근은 보안 규칙과 허용 목록이 막아요).
@@ -64,6 +65,7 @@ async function deleteCollection(col, size = 200) {
 export async function deleteAllUserData(uid) {
   // 정리 표시가 남으면 다시 올려야 할 쿠폰을 '지워진 쿠폰'으로 볼 수 있어서 가장 먼저 지운다
   await deleteDoc(tidyDoc(uid));
+  await deleteBundle(uid);
   const a = await deleteCollection(collection(fs, 'users', uid, 'coupons'));
   const b = await deleteOldPhotos(uid);
   const c = await deleteCollection(collection(fs, 'users', uid, 'devices'));
@@ -108,6 +110,20 @@ export async function fetchRemoteCoupons(uid, since = null) {
 export function putRemoteCoupon(uid, c) {
   return setDoc(couponDoc(uid, c.id), { ...c, syncedAt: serverTimestamp() });
 }
+
+// 서버에 있는 쿠폰 문서 수(삭제 기록 포함). 1,000개까지 읽기 1건으로 센다
+export async function countRemoteCoupons(uid) {
+  return (await getCountFromServer(collection(fs, 'users', uid, 'coupons'))).data().count;
+}
+
+// ---- 백업 묶음(bundle.js) ----
+const bundleDoc = (uid) => doc(fs, 'users', uid, 'meta', 'bundle');
+export async function fetchBundle(uid) {
+  const d = (await getDocFromServer(bundleDoc(uid))).data();
+  return d ? { ...d, data: d.data instanceof Bytes ? d.data.toUint8Array() : null } : null;
+}
+export const putBundle = (uid, b) => setDoc(bundleDoc(uid), { ...b, data: Bytes.fromUint8Array(b.data) });
+export const deleteBundle = (uid) => deleteDoc(bundleDoc(uid));
 
 // ---- 오래된 삭제 기록 정리(tombstones.js) ----
 // 정리 표시: 서버가 이 시각까지 받은 삭제 기록은 이미 없앴을 수 있다. 정리한 적이 없으면 null
@@ -168,12 +184,12 @@ export async function enablePush(uid, { hour, threshold }) {
   const token = await getToken(getMessaging(app), { vapidKey: VAPID, serviceWorkerRegistration: reg });
   if (!token) return { error: 'no-token' };
   const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'Asia/Seoul';
-  await setDoc(deviceDoc(uid, token), { token, enabled: true, hour, threshold, timeZone, updatedAt: Date.now() });
+  await setDoc(deviceDoc(uid, token), { token, enabled: true, hour, kstHour: seoulHour(hour), threshold, timeZone, updatedAt: Date.now() });
   return { token };
 }
 export function updatePush(uid, token, { hour, threshold }) {
   const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'Asia/Seoul';
-  return setDoc(deviceDoc(uid, token), { token, enabled: true, hour, threshold, timeZone, updatedAt: Date.now() });
+  return setDoc(deviceDoc(uid, token), { token, enabled: true, hour, kstHour: seoulHour(hour), threshold, timeZone, updatedAt: Date.now() });
 }
 export async function disablePush(uid, token) {
   try { if (token) await deleteDoc(deviceDoc(uid, token)); } catch { /* 이미 없음 */ }
