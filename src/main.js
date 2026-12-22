@@ -1536,7 +1536,13 @@ async function checkUpdate() {
 }
 
 ['gesturestart', 'gesturechange', 'gestureend'].forEach((t) => document.addEventListener(t, (e) => e.preventDefault()));
-lockPage();
+// 시계를 누르면 보던 화면을 맨 위로 올린다. 창이나 잠금 화면이 떠 있으면 뒤 화면은 그대로 둔다
+function onStatusTap() {
+  if (sorting || !$lock.hidden || $overlay.firstChild) return;
+  const smooth = !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  $app.querySelector(':scope > .screen')?.scrollTo({ top: 0, behavior: smooth ? 'smooth' : 'auto' });
+}
+lockPage({ onStatusTap: navigator.standalone === true ? onStatusTap : null }); // navigator.standalone은 iPhone 홈 화면 앱에서만 true
 // 화면 크기 값은 지금 상태를 보여 준다. scroll은 위로 전해지지 않아 capture로 받는다
 let reportTimer = 0;
 document.addEventListener('scroll', () => { clearTimeout(reportTimer); reportTimer = setTimeout(showScreenReport, 150); }, { capture: true, passive: true });
