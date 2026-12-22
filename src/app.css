@@ -167,3 +167,15 @@ input[type=date]{min-height:30px;font:400 16px var(--font-body)}
 .giftbox .name{margin-top:10px}
 .list .row .sub{word-break:keep-all}
 .navbar + .pad > .barcode-box{margin-top:var(--sp-8)}
+
+/* 목록에서 고르기, 숫자 입력 창 */
+.list.is-inset.picklist{margin:0}
+.picklist li + li{border-top:var(--stroke-thin) solid var(--separator)}
+.picklist button.row{width:100%;background:none;border:0;text-align:left;cursor:pointer}
+.picklist button.row[aria-checked="true"]{background:var(--box-lemon)}
+.picklist .trail{color:var(--ink)}
+.stepper button.val{width:auto;min-width:52px;padding:0 6px;border-left:var(--stroke) solid var(--ink);border-right:var(--stroke) solid var(--ink);border-radius:0;text-decoration:underline;text-decoration-thickness:1.5px;text-underline-offset:4px}
+.overlay-scrim.top{align-items:flex-start;padding-top:calc(var(--safe-top) + 16vh)} /* 키보드에 가리지 않게 위쪽에 띄운다 */
+.numfield{width:132px;margin:14px auto 0}
+.numfield input{text-align:center;font-size:24px!important}
+.alert .al-msg.is-error{color:var(--urgent-ink)}

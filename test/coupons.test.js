@@ -3,7 +3,7 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import { db } from '../src/lib/db.js';
 import {
   createCoupon, updateCoupon, trashCoupon, restoreCoupon, purgeCoupon, purgeExpiredTrash,
-  listCoupons, compareByExpiry, matchesQuery, isExpiring, boxColorFor, uuid, BOX_COLORS,
+  listCoupons, compareByExpiry, matchesQuery, isExpiring, boxColorFor, uuid, BOX_COLORS, parseThreshold,
 } from '../src/lib/coupons.js';
 import { DAY_MS } from '../src/lib/dates.js';
 
@@ -122,5 +122,14 @@ describe('정렬·검색·임박', () => {
     expect(isExpiring({ expiryDate: '2026-12-29' }, 7, now)).toBe(false);
     expect(isExpiring({ expiryDate: '2026-12-20' }, 7, now)).toBe(false);
     expect(isExpiring({ expiryDate: '' }, 7, now)).toBe(false);
+  });
+});
+
+describe('임박 기준 직접 입력', () => {
+  it('1~30 정수만 받는다(경계값 포함)', () => {
+    for (const [t, n] of [['1', 1], ['30', 30], [' 14 ', 14], ['07', 7], [7, 7]]) expect(parseThreshold(t)).toBe(n);
+  });
+  it('빈 값, 범위 밖, 숫자가 아닌 값은 null', () => {
+    for (const t of ['', '  ', null, undefined, '0', '31', '999', '-3', '3.5', '일주일', '7일']) expect(parseThreshold(t)).toBe(null);
   });
 });
