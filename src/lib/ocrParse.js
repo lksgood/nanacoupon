@@ -1,6 +1,7 @@
 // OCR로 읽은 글자에서 쿠폰 정보를 추리는 규칙. 순수 함수라 테스트로 확인한다.
 // 결과는 "추정"이라서 화면에서 사용자가 확인·수정한 뒤 저장한다.
 import { isValidDateStr } from './dates.js';
+import { guessFromText } from './shops.js';
 
 const pad = (n) => String(n).padStart(2, '0');
 const DATE_RE = /(20\d{2})\s*[년.\-/]\s*(\d{1,2})\s*[월.\-/]\s*(\d{1,2})/g;
@@ -35,12 +36,15 @@ export function findAmount(text) {
   return n >= 100 ? `${n.toLocaleString('ko-KR')}원` : '';
 }
 
+// '교환처' 옆에 적힌 글자 그대로. 잘못 읽은 글자도 들어 있다
+function rawIssuer(text) {
+  const m = text.match(/(?:교환처|사용처|대상\s*매장|(?<!노)브랜드)\s*[:：]?\s*([^\n]{2,24})/);
+  return m ? m[1].replace(/[|\\]/g, '').trim().split(/\s{2,}/)[0].trim() : '';
+}
 export function findIssuer(text) {
-  const m = text.match(/(?:교환처|사용처|대상\s*매장|브랜드)\s*[:：]?\s*([^\n]{2,24})/);
-  if (!m) return '';
-  const v = m[1].replace(/[|\\]/g, '').trim().split(/\s{2,}/)[0].trim();
+  const v = rawIssuer(text);
   // 글자를 잘못 읽으면 숫자나 기호만 남는 일이 많아서, 글자(한글·영문)가 있고 이상한 기호가 없을 때만 쓴다
-  const ok = /^[가-힣A-Za-z0-9&+()·.'\- ]{2,24}$/.test(v) && /[가-힣A-Za-z]/.test(v) && !/^(사용|안내|전체|없음)/.test(v);
+  const ok = /^[가-힣A-Za-z0-9&+()·.'\- ]{2,24}$/.test(v) && /[가-힣A-Za-z]/.test(v) && !/^(사용|안내|전체|없음|유효\s*기간|주문\s*번호)/.test(v);
   return ok ? v : '';
 }
 
@@ -64,5 +68,7 @@ export function findName(text) {
 
 export function parseCoupon(text) {
   const t = String(text || '');
-  return { expiryDate: findExpiry(t), amount: findAmount(t), issuer: findIssuer(t), productName: findName(t) };
+  const productName = findName(t);
+  const shop = guessFromText(t, { issuer: findIssuer(t), rawIssuer: rawIssuer(t), productName });
+  return { expiryDate: findExpiry(t), amount: findAmount(t), issuer: shop.issuer, productName, category: shop.category };
 }

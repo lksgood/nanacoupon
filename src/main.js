@@ -19,6 +19,7 @@ import { DETAIL_BLOCKS, barcodeIndex, afterFor } from './lib/detailLayout.js';
 import { attachBarcodeDrag } from './lib/barcodeDrag.js';
 import { recognizeText } from './lib/ocr.js';
 import { parseCoupon } from './lib/ocrParse.js';
+import { autoCategory } from './lib/shops.js';
 import { decideOwner } from './lib/account.js';
 import { pinPad as pinPadImpl } from './lib/pinpad.js';
 import { isValidPin, newSalt, hashPin, verifyPin, shouldLock, cooldownLeft, MAX_TRIES, PIN_MIN, PIN_MAX, PIN_LENGTHS } from './lib/lock.js';
@@ -575,9 +576,19 @@ function pictureCard(d) {
     ${d.noProduct && !icon ? '<div class="t-footnote" style="color:var(--ink)">상품 그림을 못 찾았어요. 아이콘을 쓰거나 상품 부분을 직접 골라 주세요.</div>' : ''}
     ${icon ? '' : '<button class="btn btn-bordered btn-block" data-action="crop">상품 부분 고르기</button>'}</div>`;
 }
-function categoryField(d) {
+function categoryField(v) {
+  const d = v.draft;
   const c = categoryOf(d.category);
-  return `<div class="field"><span class="lbl" id="cat-lbl">카테고리</span><button class="textfield catfield" data-action="category" aria-labelledby="cat-lbl cat-val">${categoryIcon(d.category)}<span id="cat-val"${c ? '' : ' class="is-empty"'}>${c ? c.label : '고르지 않아도 돼요'}</span>${ico('chevron-right', 'ico--sm')}</button></div>`;
+  return `<div class="field" id="cat-field"><span class="lbl" id="cat-lbl">카테고리</span><button class="textfield catfield" data-action="category" aria-labelledby="cat-lbl cat-val">${categoryIcon(d.category)}<span id="cat-val"${c ? '' : ' class="is-empty"'}>${c ? c.label : '고르지 않아도 돼요'}</span>${ico('chevron-right', 'ico--sm')}</button>${v.editId || d.catPicked ? '' : '<span class="help">가게와 상품 이름을 보고 저절로 골라요. 누르면 바꿀 수 있어요.</span>'}</div>`;
+}
+// 새로 등록하는 쿠폰의 카테고리를 가게와 상품 이름에 맞춘다. 직접 골랐으면(없음 포함) 두고, 이미 등록한 쿠폰은 건드리지 않는다.
+// 바뀌었으면 true. 아이콘을 쓰는 중이면 그림이 사라지지 않게 빈 값으로는 바꾸지 않는다
+function followShop(v, d) {
+  if (v?.editId || d.catPicked) return false;
+  const category = autoCategory(d);
+  if (category === (d.category || '') || (!category && d.useIcon)) return false;
+  d.category = category;
+  return true;
 }
 // 카테고리 고르기. 고른 key, 없음이면 '', 취소하면 undefined
 function pickCategory(value) {
@@ -598,6 +609,7 @@ async function changePicture(patch) {
   const v = state.view;
   const d = v.draft;
   if (patch.useIcon && !categoryOf(d.category)) patch.category = await pickCategory('');
+  if (patch.category !== undefined) d.catPicked = true; // 직접 골랐다. 나중에 끝난 글자 읽기가 바꾸지 않는다
   if (patch.useIcon && !categoryOf(patch.category ?? d.category)) return; // 카테고리를 안 골랐으면 사진 그대로
   if (state.view !== v) return;
   Object.assign(d, readForm());
@@ -616,7 +628,7 @@ function formHtml(v) {
       ${d.imageBlob || d.hasImage ? pictureCard(d) : ''}
       ${d.preview ? `<div class="preview-barcode"><img class="barcode-img" src="${d.preview}" alt="인식한 바코드"></div>` : ''}
       ${d.imageBlob && !d.barcodeValue ? `<div class="card" style="background:var(--box-pink)"><div class="t-headline">바코드를 못 찾았어요</div><div class="t-footnote" style="color:var(--ink)">번호를 직접 적어 두면 쿠폰은 저장돼요.</div></div>` : ''}
-      ${categoryField(d)}
+      ${categoryField(v)}
       ${field('productName', '상품 이름', d.productName, 'placeholder="예: 아메리카노 톨 2잔" autocomplete="off"')}
       ${field('issuer', '가게 이름', d.issuer, 'placeholder="예: 메가MGC커피" autocomplete="off"')}
       <div class="field"><span class="lbl">유효기간</span><label class="textfield"><input id="f-expiryDate" type="date" value="${esc(d.expiryDate)}"></label><span class="help">캡처에 적힌 날짜를 골라 주세요. 없으면 비워 둬요.</span></div>
@@ -826,6 +838,8 @@ async function runOcr(drafts) {
       for (const k of ['productName', 'issuer', 'expiryDate', 'amount']) {
         if (r[k] && !d[k]) { d[k] = r[k]; d.ocrFilled.push(k); }
       }
+      d.seen = { category: r.category, issuer: r.issuer, productName: r.productName };
+      if (followShop(null, d) && d.category) d.ocrFilled.push('category');
       d.ocr = 'done';
     } catch (e) {
       console.warn('ocr failed', e);
@@ -1137,6 +1151,16 @@ document.addEventListener('compositionend', (e) => {
 });
 document.addEventListener('input', (e) => {
   if (e.target.id === 'q') applyQuery(e.target.value);
+  // 가게나 상품 이름을 적으면 카테고리가 따라간다. 적던 칸은 그대로 두고 카테고리 칸만 바꾼다
+  if (e.target.id === 'f-issuer' || e.target.id === 'f-productName') {
+    const v = state.view;
+    if (v?.type !== 'form' || v.editId) return;
+    Object.assign(v.draft, readForm());
+    if (!followShop(v, v.draft)) return;
+    document.getElementById('cat-field').outerHTML = categoryField(v);
+    const pic = document.querySelector('.prodpick.is-icon');
+    if (pic) pic.innerHTML = categoryIcon(v.draft.category);
+  }
 });
 document.addEventListener('click', async (e) => {
   const el = e.target.closest('[data-action]');
