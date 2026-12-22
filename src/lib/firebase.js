@@ -2,7 +2,7 @@ import { initializeApp } from 'firebase/app';
 import { getAuth, deleteUser, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult, onAuthStateChanged, signOut } from 'firebase/auth';
 import { getMessaging, getToken, deleteToken, isSupported } from 'firebase/messaging';
 import { getStorage, ref, uploadBytes, getBytes, deleteObject, listAll } from 'firebase/storage';
-import { initializeFirestore, collection, getDocs, doc, setDoc, deleteDoc, limit, query } from 'firebase/firestore';
+import { initializeFirestore, collection, getDocs, getDocsFromServer, getDocFromServer, doc, setDoc, updateDoc, deleteDoc, runTransaction, serverTimestamp, Timestamp, where, limit, query } from 'firebase/firestore';
 
 const env = import.meta.env;
 // 웹 앱 설정 값은 비밀이 아니라 화면에 그대로 들어가는 공개 값이에요(접근은 보안 규칙과 허용 목록이 막아요).
@@ -62,6 +62,8 @@ async function deleteCollection(col, size = 200) {
   }
 }
 export async function deleteAllUserData(uid) {
+  // 정리 표시가 남으면 다시 올려야 할 쿠폰을 '지워진 쿠폰'으로 볼 수 있어서 가장 먼저 지운다
+  await deleteDoc(tidyDoc(uid));
   const a = await deleteCollection(collection(fs, 'users', uid, 'coupons'));
   const b = await deleteOldPhotos(uid);
   const c = await deleteCollection(collection(fs, 'users', uid, 'devices'));
@@ -90,13 +92,46 @@ export async function checkAllowed(uid) {
   }
 }
 
-export async function fetchRemoteCoupons(uid) {
-  const snap = await getDocs(collection(fs, 'users', uid, 'coupons'));
-  return snap.docs.map((d) => d.data());
+// syncedAt: 서버가 마지막으로 받은 시각(서버 시계). '지난번 뒤에 바뀐 것'을 이 값으로 찾는다.
+const couponDoc = (uid, id) => doc(fs, 'users', uid, 'coupons', id);
+const tidyDoc = (uid) => doc(fs, 'users', uid, 'meta', 'tidy');
+// 옛 버전이 올린 문서에는 없거나 시각이 아닌 값일 수 있다. 그때는 null
+const toMs = (t) => (t instanceof Timestamp ? t.toMillis() : null);
+
+// since(서버 시각, ms)를 주면 그 뒤에 바뀐 쿠폰만, 없으면 전부 읽는다.
+// getDocs는 연결이 끊기면 빈 결과를 돌려줄 수 있다. '서버에 없음'으로 착각하지 않게 서버에서만 읽고, 못 읽으면 오류를 낸다.
+export async function fetchRemoteCoupons(uid, since = null) {
+  const col = collection(fs, 'users', uid, 'coupons');
+  const snap = await getDocsFromServer(since === null ? col : query(col, where('syncedAt', '>', Timestamp.fromMillis(Math.max(0, since)))));
+  return snap.docs.map((d) => { const c = d.data(); return { ...c, syncedAt: toMs(c.syncedAt) }; });
 }
 export function putRemoteCoupon(uid, c) {
-  return setDoc(doc(fs, 'users', uid, 'coupons', c.id), c);
+  return setDoc(couponDoc(uid, c.id), { ...c, syncedAt: serverTimestamp() });
 }
+
+// ---- 오래된 삭제 기록 정리(tombstones.js) ----
+// 정리 표시: 서버가 이 시각까지 받은 삭제 기록은 이미 없앴을 수 있다. 정리한 적이 없으면 null
+export async function fetchTidyMark(uid) {
+  const snap = await getDocFromServer(tidyDoc(uid));
+  return snap.exists() ? toMs(snap.data().removedUpTo) : null;
+}
+export function raiseTidyMark(uid, ms) {
+  return runTransaction(fs, async (tx) => {
+    const snap = await tx.get(tidyDoc(uid));
+    const cur = snap.exists() ? toMs(snap.data().removedUpTo) : null;
+    if (cur === null || cur < ms) tx.set(tidyDoc(uid), { removedUpTo: Timestamp.fromMillis(ms) });
+  });
+}
+// 서버 시각이 없는 옛 삭제 기록에 지금 시각을 찍는다(보관 기간은 이때부터 센다)
+export const stampTombstone = (uid, id) => updateDoc(couponDoc(uid, id), { syncedAt: serverTimestamp() });
+// 그사이 다른 폰이 되살렸거나 다시 올린 문서는 지우지 않는다
+export function deleteTombstone(uid, id, syncedAt) {
+  return runTransaction(fs, async (tx) => {
+    const snap = await tx.get(couponDoc(uid, id));
+    if (snap.exists() && snap.data().purged === true && toMs(snap.data().syncedAt) === syncedAt) tx.delete(couponDoc(uid, id));
+  });
+}
+
 // ---- 사진: Storage ----
 // 브라우저에서 getBytes로 받으려면 버킷 CORS에 앱 주소가 있어야 한다(docs/결정사항.md).
 const photoRef = (uid, kind, name) => ref(storage, `users/${uid}/${kind}/${name}`);

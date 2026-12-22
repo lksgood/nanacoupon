@@ -17,7 +17,7 @@ GPT·Codex·Claude와 사람이 작업 전에 읽는 공통 안내예요. 문서
 ## 기술 스택
 
 - 앱: Vite + 바닐라 JS(프레임워크 없음), 화면은 `src/main.js`에서 문자열로 그려요. 스타일은 `src/tokens.css`(디자인 시스템)와 `src/app.css`
-- 기기 저장: Dexie(IndexedDB). 기기가 항상 먼저고, 로그인하면 서버와 동기화
+- 기기 저장: Dexie(IndexedDB). 기기가 항상 먼저고, 로그인하면 서버에 백업(평소에는 서버를 읽지 않음)
 - 바코드: zxing-wasm, 사진 글자 읽기: tesseract.js(첫 사용 때 약 12MB 내려받음)
 - 서버: Firebase(프로젝트 `nanacoupon`). Auth 구글 로그인, Firestore(서울, 쿠폰 정보), Storage(US-WEST1, 사진), 만료 알림용 Cloud Functions와 웹 푸시(FCM)
 - 호스팅: GitHub Pages, 배포는 GitHub Actions
@@ -34,7 +34,8 @@ GPT·Codex·Claude와 사람이 작업 전에 읽는 공통 안내예요. 문서
 ## Firebase 구조
 
 - `config/allowlist`: 허용 이메일 목록(콘솔에서만 수정)
-- `users/{uid}/coupons/{couponId}`: 쿠폰 정보. 마지막 변경(`updatedAt`)이 이기는 방식
+- `users/{uid}/coupons/{couponId}`: 쿠폰 정보. 마지막 변경(`updatedAt`)이 이기는 방식. `syncedAt`은 서버가 받은 시각이고, 평소에는 올리기만 하고, 읽을 때는 이 값으로 바뀐 것만 찾아요(`src/lib/syncRunner.js`). 쿠폰 문서를 쓰는 코드는 `syncedAt`을 꼭 서버 시각으로 같이 써요
+- `users/{uid}/meta/tidy`: 이 시각(`removedUpTo`)까지의 삭제 기록은 서버에서 정리했다는 표시(`src/lib/tombstones.js`)
 - Storage `users/{uid}/images/{imageId}`, `users/{uid}/thumbs/{imageId}`(상품 그림을 다시 고르면 `{imageId}.r번호`): 쿠폰 사진. 버킷 CORS에 앱 주소가 있어야 앱이 받을 수 있어요([결정사항](docs/결정사항.md))
 - `users/{uid}/imgdata/…`: v0.8까지 쓰던 사진 조각. 쓰지 않아요. 앱이 모든 사진이 Storage에 있는 것을 확인한 뒤 계정마다 한 번 비워요(`src/lib/photoStore.js`의 `sweepOldPhotos`)
 - `users/{uid}/devices/{token}`: 기기별 푸시 토큰, 알림 시각, 임박 기준

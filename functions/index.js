@@ -3,7 +3,7 @@ import { onSchedule } from 'firebase-functions/v2/scheduler';
 import { initializeApp } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
 import { getMessaging } from 'firebase-admin/messaging';
-import { messageFor } from './notify.js';
+import { localParts, messageFor } from './notify.js';
 
 initializeApp();
 
@@ -15,9 +15,10 @@ export const expiryPush = onSchedule({ schedule: '0 * * * *', timeZone: 'Asia/Se
   for (const snap of devices.docs) {
     const d = snap.data();
     if (!d.enabled || !d.token) continue;
+    if (localParts(now, d.timeZone).hour !== d.hour) continue; // 알림 시각이 아니면 쿠폰을 읽지 않는다
     const uid = snap.ref.parent.parent.id;
     if (!couponCache.has(uid)) {
-      const cs = await db.collection('users').doc(uid).collection('coupons').get();
+      const cs = await db.collection('users').doc(uid).collection('coupons').where('status', '==', 'active').get();
       couponCache.set(uid, cs.docs.map((x) => x.data()));
     }
     const msg = messageFor(d, couponCache.get(uid), now);
