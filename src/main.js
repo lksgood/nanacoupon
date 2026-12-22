@@ -33,7 +33,7 @@ import { findUpdate, applyUpdate, CHECK_EVERY_MS } from './lib/appUpdate.js';
 import { syncNow, needsSync, pendingCount, lastSyncAt } from './lib/syncRunner.js';
 import { tidyServer } from './lib/tombstones.js';
 import { fetchPhoto, movePhotos, stopMovingPhotos, forgetStorageProblem, photoCounts, storageProblem, problemText } from './lib/photoStore.js';
-import { lockPage, screenReport } from './lib/appShell.js';
+import { lockPage, screenReport, scrollToTop } from './lib/appShell.js';
 import { suggestProductRegion, findParts, partAt, squareAround } from './lib/product.js';
 import { guardScroll } from './lib/scrollGuard.js';
 
@@ -1555,8 +1555,8 @@ async function checkUpdate() {
 // 시계를 누르면 보던 화면을 맨 위로 올린다. 창이나 잠금 화면이 떠 있으면 뒤 화면은 그대로 둔다
 function onStatusTap() {
   if (sorting || !$lock.hidden || $overlay.firstChild) return;
-  const smooth = !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  $app.querySelector(':scope > .screen')?.scrollTo({ top: 0, behavior: smooth ? 'smooth' : 'auto' });
+  const screen = $app.querySelector(':scope > .screen');
+  if (screen) scrollToTop(screen, { smooth: !window.matchMedia('(prefers-reduced-motion: reduce)').matches });
 }
 lockPage({ onStatusTap: navigator.standalone === true ? onStatusTap : null }); // navigator.standalone은 iPhone 홈 화면 앱에서만 true
 // 화면 크기 값은 지금 상태를 보여 준다. scroll은 위로 전해지지 않아 capture로 받는다

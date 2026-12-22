@@ -7,6 +7,16 @@
 const escHtml = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const LAST_DOT_MS = 90; // 마지막 점이 채워지는 게 보이도록 검사 결과를 이만큼은 늦춘다
 
+// 판이 닫힌 직후, 닫은 그 손가락의 click이 뒤 화면을 누르지 않게 버린다. 새로 누르면 바로 푼다
+const GHOST_MS = 400;
+function swallowClick(doc) {
+  const stop = (e) => { if (e.detail > 0) { e.preventDefault(); e.stopImmediatePropagation(); } };
+  const off = () => { clearTimeout(timer); doc.removeEventListener('click', stop, true); doc.removeEventListener('pointerdown', off, true); };
+  const timer = setTimeout(off, GHOST_MS);
+  doc.addEventListener('click', stop, true);
+  doc.addEventListener('pointerdown', off, true);
+}
+
 // check(pin, { probe })는 { ok, msg, stop }을 돌려준다. probe에서 stop이면 입력을 비우고 msg를 보인다.
 export function pinPad({ root, title, hint = '', cancelable = false, check, min = 4, max = 6, length = 0, choices = null }) {
   return new Promise((resolve) => {
@@ -38,6 +48,8 @@ export function pinPad({ root, title, hint = '', cancelable = false, check, min 
       if (done) return;
       done = true;
       root.removeEventListener('pointerdown', onDown); root.removeEventListener('click', onClick); root.removeEventListener('touchstart', onTouch);
+      root.removeEventListener('pointerup', onUp); root.removeEventListener('pointercancel', onUp);
+      swallowClick(root.ownerDocument);
       root.hidden = true; root.innerHTML = ''; resolve(v);
     };
     const fail = (msg) => { pin = ''; noProbe = false; say(msg || '', true); sync(); };
@@ -80,7 +92,17 @@ export function pinPad({ root, title, hint = '', cancelable = false, check, min 
       if (!el) return;
       if (e.cancelable) e.preventDefault(); // 길게 눌러 선택·확대되는 것을 막는다
       lastDownAt = Date.now();
+      // 취소는 손을 뗄 때 닫는다. 누르자마자 닫으면 같은 손가락의 touchstart와 click이 뒤 화면으로 가서, 그 자리의 버튼이 눌린다
+      if (el.dataset.k === 'x') { cancelling = el; return; }
       act(el);
+    };
+    let cancelling = null;
+    const onUp = (e) => {
+      const el = cancelling;
+      cancelling = null;
+      if (!el || e.type !== 'pointerup') return;
+      const at = root.ownerDocument.elementFromPoint?.(e.clientX, e.clientY);
+      if (!at || el.contains(at)) act(el); // 누른 채 밖으로 밀어내면 취소하지 않는다
     };
     // 마지막 자리에서 판이 바로 사라지므로, 손을 뗄 때 생기는 click이 뒤 화면의 버튼을 누르지 않게 막는다
     const onTouch = (e) => { if (target(e) && e.cancelable) e.preventDefault(); };
@@ -90,6 +112,8 @@ export function pinPad({ root, title, hint = '', cancelable = false, check, min 
       if (el && e.detail === 0 && Date.now() - lastDownAt > 400) act(el);
     };
     root.addEventListener('pointerdown', onDown);
+    root.addEventListener('pointerup', onUp);
+    root.addEventListener('pointercancel', onUp);
     root.addEventListener('touchstart', onTouch, { passive: false });
     root.addEventListener('click', onClick);
     drawDots(); sync();

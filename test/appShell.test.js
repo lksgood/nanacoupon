@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { isTyping, keyboardHeight, lockPage, screenReport } from '../src/lib/appShell.js';
+import { isTyping, keyboardHeight, lockPage, screenReport, scrollToTop } from '../src/lib/appShell.js';
 
 describe('화면 구조', () => {
   const read = (f) => readFileSync(`src/${f}`, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
@@ -74,10 +74,19 @@ describe('lockPage', () => {
       quiet(); expect(window.scrollY).toBe(1);
       toTop(); expect(tap).toHaveBeenCalledTimes(2);
     });
-    it('손가락으로 민 것과 그 직후는 누르기로 보지 않고 자리만 되돌린다', () => {
+    it('손가락으로 민 것은 누르기로 보지 않고 자리만 되돌린다', () => {
       start(); quiet(); touch('touchstart', 1); toTop(); quiet(); expect(window.scrollY).toBe(0);
       touch('touchend', 0); quiet(); expect(window.scrollY).toBe(1); expect(tap).not.toHaveBeenCalled();
-      touch('touchstart', 1); touch('touchend', 0); vi.advanceTimersByTime(200); toTop(); expect(tap).not.toHaveBeenCalled();
+    });
+    it('페이지가 제자리면 손을 뗀 지 0.2초 만에 눌러도 받는다', () => {
+      start(); quiet(); touch('touchstart', 1); touch('touchend', 0); vi.advanceTimersByTime(200); toTop();
+      expect(tap).toHaveBeenCalledTimes(1);
+    });
+    it('누르는 동안 누른 칸이 사라져도 손을 뗀 것을 안다', () => {
+      start(); quiet(); const q = document.getElementById('q');
+      q.dispatchEvent(Object.assign(new Event('touchstart', { bubbles: true }), { touches: [1] })); q.remove();
+      q.dispatchEvent(Object.assign(new Event('touchend', { bubbles: true }), { touches: [] })); vi.advanceTimersByTime(200); toTop();
+      expect(tap).toHaveBeenCalledTimes(1);
     });
     it('키보드가 닫히거나 화면 크기가 바뀌며 올라간 것은 누르기로 보지 않는다', () => {
       start(); quiet(); document.getElementById('q').focus(); window.scrollY = 120; fire(window, 'scroll');
@@ -88,4 +97,23 @@ describe('lockPage', () => {
     it('안 켜면 0에 머문다', () => { stop = lockPage(); expect(root.classList.contains('tap-top')).toBe(false); expect(window.scrollTo).not.toHaveBeenCalled(); });
   });
   it('visualViewport가 없어도 된다', () => { window.visualViewport = undefined; expect(() => { stop = lockPage(); }).not.toThrow(); expect(screenReport()).toContain('보임 -'); });
+});
+
+describe('scrollToTop', () => {
+  let el; const calls = () => el.scrollTo.mock.calls.map(([o]) => o.behavior);
+  beforeEach(() => { vi.useFakeTimers(); el = document.createElement('div'); el.scrollTop = 500; });
+  afterEach(() => vi.useRealTimers());
+  it('부드럽게 올라가는 중이면 건드리지 않는다', () => {
+    el.scrollTo = vi.fn(() => { const t = setInterval(() => { el.scrollTop = Math.max(0, el.scrollTop - 100); if (!el.scrollTop) clearInterval(t); }, 50); });
+    scrollToTop(el); vi.advanceTimersByTime(3000); expect(calls()).toEqual(['smooth']); expect(el.style.overflowY).toBe('');
+  });
+  it('튕기는 중이라 명령이 무시되면 바로 옮긴다', () => {
+    el.scrollTo = vi.fn(({ behavior }) => { if (behavior === 'instant') el.scrollTop = 0; });
+    scrollToTop(el); vi.advanceTimersByTime(3000); expect(el.scrollTop).toBe(0); expect(calls()).toEqual(['smooth', 'instant']);
+  });
+  it('다시 손을 대면 그만둔다', () => {
+    el.scrollTo = vi.fn(); scrollToTop(el); vi.advanceTimersByTime(100); el.dispatchEvent(new Event('touchstart')); vi.advanceTimersByTime(3000);
+    expect(calls()).toEqual(['smooth']);
+  });
+  it('이미 맨 위면 아무것도 하지 않는다', () => { el.scrollTop = 0; el.scrollTo = vi.fn(); scrollToTop(el); vi.advanceTimersByTime(500); expect(el.scrollTo).not.toHaveBeenCalled(); });
 });
