@@ -3,6 +3,8 @@
 import { simd, relaxedSimd } from 'wasm-feature-detect';
 import { storageBucket } from './firebase.js';
 import { loadOcrFiles } from './ocrFiles.js';
+import { isCuMark, issuerLine, markCu } from './cuMark.js';
+import { cropPixels } from './image.js';
 
 const FILES = __OCR_FILES__; // vite.config.js가 넣는다(scripts/ocr-files.mjs)
 
@@ -41,6 +43,15 @@ function getWorker(onStatus) {
 
 const withTimeout = (p, ms) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(Object.assign(new Error('ocr timeout'), { code: 'timeout' })), ms))]);
 
+// 교환처의 CU는 한국어 데이터로 못 읽어서 그 자리의 모양을 따로 본다. 안 되면 읽은 글자 그대로 쓴다
+async function withCu(blob, { text = '', blocks }) {
+  try {
+    const region = issuerLine(blocks);
+    if (region && isCuMark(await cropPixels(blob, region))) return markCu(text);
+  } catch (e) { console.warn('cu check failed', e); }
+  return text;
+}
+
 // 한 번에 하나씩만 읽는다(여러 장이면 순서대로)
 // onStatus: { step: 'download', received, total } 또는 { step: 'read', downloaded, saved }
 let chain = Promise.resolve();
@@ -48,8 +59,8 @@ export function recognizeText(blob, { timeoutMs = 90000, onStatus = () => {} } =
   const run = async () => {
     if (ready) onStatus({ step: 'read', downloaded: false, saved: ready.saved });
     const worker = await withTimeout(getWorker(onStatus), timeoutMs);
-    const { data } = await withTimeout(worker.recognize(blob), timeoutMs);
-    return data.text || '';
+    const { data } = await withTimeout(worker.recognize(blob, {}, { text: true, blocks: true }), timeoutMs);
+    return withCu(blob, data);
   };
   const job = chain.then(run, run);
   chain = job.catch(() => {});

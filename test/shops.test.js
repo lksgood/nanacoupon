@@ -28,9 +28,35 @@ describe('쿠폰 사진에서 읽은 글자', () => {
   });
   it('금액만 있는 쿠폰은 상품권·금액권', () => {
     expect(read('(00)\n모바일 상품권 5,000원\n교환처     [어리\n(52 카카오톡선물하기')).toEqual(['', 'giftcard']);
-    expect(read('스타벅스\n스타벅스 3만원권\n교환처   스타벅스')).toEqual(['스타벅스', 'giftcard']);
-    expect(read('올리브영 기프트카드\n30,000원')).toEqual(['올리브영', 'giftcard']);
+    expect(read('동네책방 3만원권\n교환처   동네책방')).toEqual(['동네책방', 'giftcard']);
   });
+  it('금액권이어도 아는 업체면 그 업체 카테고리', () => {
+    expect(read('스타벅스\n스타벅스 3만원권\n교환처   스타벅스')).toEqual(['스타벅스', 'cafe']);
+    expect(read('올리브영 기프트카드\n30,000원')).toEqual(['올리브영', 'beauty']);
+    expect(read('CU 모바일 상품권 5,000원')).toEqual(['CU', 'store']);
+    expect(read('CU 5천원권')).toEqual(['CU', 'store']);
+    expect(read('CU)모바일 상품권 5천원권')).toEqual(['CU', 'store']);
+    expect(read('BBQ 3만원권')).toEqual(['BBQ', 'chicken']);
+    expect(read('모바일 상품권 5,000원\n교환처   GS25')).toEqual(['GS25', 'store']);
+    expect(read('롯데시네마 상품권 1만원권')).toEqual(['롯데시네마', 'movie']);
+    expect(read('롯데마트 상품권 5만원')).toEqual(['롯데마트', 'beauty']);
+    expect(read('스타벅스 3만원권\n교환처   전국매장')).toEqual(['전국매장', 'cafe']);
+  });
+  it('업체를 몰라도 상품 종류를 알면 금액보다 먼저', () => expect(read('동네 치킨 2만원권')).toEqual(['', 'chicken']));
+  it('금액권에서 업체가 엇갈리면 금액권 줄의 업체를 따르고, 거기에 없으면 상품권', () => {
+    expect(read('스타벅스 3만원권\n이마트')).toEqual(['', 'cafe']);
+    expect(read('모바일 상품권 3만원\nGS25\n올리브영')).toEqual(['', 'giftcard']);
+  });
+  it.each([
+    ['신세계백화점 상품권 10만원'], ['롯데백화점 10만원권'], ['현대백화점 모바일 상품권'], ['신세계상품권 5만원\n교환처   이마트'],
+    ['신세계이마트 상품권'], ['롯데 모바일상품권 5만원\n교환처   롯데마트'], ['신세계)모바일 상품권 5만원'], ['갤러리아 상품권'],
+    ['문화상품권 1만원\n교환처   CU'], ['컬쳐랜드 5,000원권\nCU 편의점'], ['도서문화상품권\n교보문고'],
+    ['온누리상품권 1만원'], ['서울사랑상품권'], ['지역상품권 5만원'], ['지역사랑상품권\nGS25'], ['경기 지역화폐'], ['국민관광상품권\n롯데마트'],
+  ])('백화점·문화·지역상품권은 쓰는 가게를 알아도 상품권: %s', (text) => expect(read(text)[1]).toBe('giftcard'));
+  it.each([
+    ['교환처   롯데백화점\n아메리카노', 'cafe'], ['스타벅스 신세계백화점점 3만원권', 'cafe'], ['스타벅스 신세계백화점 3만원권', 'cafe'],
+    ['버거킹 와퍼\n백화점 상품권 증정', 'burger'], ['버거킹\n유의사항\n문화상품권 결제', 'burger'], ['GS25\n지역화폐 결제', 'store'],
+  ])('상품권이나 백화점 이야기가 섞여 있을 뿐이면 따르지 않는다: %s', (text, want) => expect(read(text)[1]).toBe(want));
   it('할인 쿠폰은 금액이 있어도 업체를 따른다', () => {
     expect(read('메가\\16ㅇ커피\n아메리카노 500원 할인')).toEqual(['메가MGC커피', 'cafe']);
     expect(read('[선착순 22만명] 엽떡 9900원쿠폰\n대상 매장\n사용 안내')).toEqual(['동대문엽기떡볶이', 'meal']);
@@ -78,7 +104,10 @@ describe('직접 적은 이름', () => {
   it.each([
     ['버거킹', '', 'burger'], ['cu', '', 'store'], ['동네 치킨집', '', 'chicken'], ['', '치킨버거 세트', 'burger'], ['', '불고기피자', 'pizza'],
     ['', '아이스크림케이크', 'icecream'], ['', '치즈케이크', 'dessert'], ['', '아메리카노+치즈케이크', 'cafe'], ['', '치킨+피자', ''],
-    ['스타벅스', '3만원권', 'giftcard'], ['버거킹', '아메리카노', 'burger'], ['', '이름 없음', ''], ['', '', ''], ['버거', '', 'burger'],
+    ['스타벅스', '3만원권', 'cafe'], ['', '스타벅스 3만원권', 'cafe'], ['CU', '모바일 상품권 5,000원', 'store'], ['', 'CU 상품권', 'store'],
+    ['동네책방', '3만원권', 'giftcard'], ['동네책방', '상품권', 'giftcard'], ['롯데백화점', '상품권', 'giftcard'], ['롯데백화점', '10만원권', 'giftcard'],
+    ['이마트', '신세계상품권 5만원', 'giftcard'], ['CU', '문화상품권', 'giftcard'], ['롯데백화점', '아메리카노', 'cafe'], ['', '모바일 상품권', ''], ['', '1만원 할인쿠폰', ''],
+    ['온누리상품권', '', 'giftcard'], ['해피머니', '', 'giftcard'], ['', '치킨 2만원권', 'chicken'], ['버거킹', '아메리카노', 'burger'], ['', '이름 없음', ''], ['', '', ''], ['버거', '', 'burger'],
   ])('%s / %s → %s', (issuer, productName, want) => expect(guessFromForm({ issuer, productName })).toBe(want));
 });
 
