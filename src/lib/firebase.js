@@ -52,31 +52,34 @@ export async function loginWithGoogle() {
 export const redirectResult = () => getRedirectResult(auth);
 export const logout = () => signOut(auth);
 
-// 서버에 있는 내 쿠폰·사진을 모두 지운다. Storage를 못 지웠으면 storageError에 까닭을 담는다.
+// 연결이 끊기면 Firestore 요청은 오류 없이 계속 기다린다. 한 단계가 이만큼 멈추면 오류를 내고 다음 것은 지우지 않는다.
+const STEP_MS = 60000;
+function step(p) {
+  let timer;
+  const stuck = new Promise((_, rej) => { timer = setTimeout(() => rej(Object.assign(new Error('timeout'), { code: 'timeout' })), STEP_MS); });
+  return Promise.race([p, stuck]).finally(() => clearTimeout(timer));
+}
+// getDocs는 연결이 끊기면 빈 결과를 돌려줄 수 있다. '다 지웠음'으로 착각하지 않게 서버에서만 읽는다.
 async function deleteCollection(col, size = 200) {
-  let n = 0;
   for (;;) {
-    const snap = await getDocs(query(col, limit(size)));
-    if (snap.empty) return n;
-    await Promise.all(snap.docs.map((d) => deleteDoc(d.ref)));
-    n += snap.size;
+    const snap = await step(getDocsFromServer(query(col, limit(size))));
+    if (snap.empty) return;
+    await step(Promise.all(snap.docs.map((d) => deleteDoc(d.ref))));
   }
 }
+// 서버에 있는 내 쿠폰·사진을 모두 지운다. 끝까지 지우지 못하면 오류를 낸다.
 export async function deleteAllUserData(uid) {
   // 정리 표시가 남으면 다시 올려야 할 쿠폰을 '지워진 쿠폰'으로 볼 수 있어서 가장 먼저 지운다
-  await deleteDoc(tidyDoc(uid));
-  await deleteBundle(uid);
-  const a = await deleteCollection(collection(fs, 'users', uid, 'coupons'));
-  const b = await deleteOldPhotos(uid);
-  const c = await deleteCollection(collection(fs, 'users', uid, 'devices'));
-  let photos = 0;
-  let storageError = null;
-  try {
-    for (const kind of ['images', 'thumbs']) {
-      for (const name of await storageList(uid, kind)) { await storageDelete(uid, kind, name); photos++; }
+  await step(deleteDoc(tidyDoc(uid)));
+  await step(deleteBundle(uid));
+  await deleteCollection(collection(fs, 'users', uid, 'coupons'));
+  await deleteOldPhotos(uid);
+  await deleteCollection(collection(fs, 'users', uid, 'devices'));
+  for (const kind of ['images', 'thumbs']) {
+    for (const name of await step(storageList(uid, kind))) {
+      try { await step(storageDelete(uid, kind, name)); } catch (e) { if (e?.code !== 'storage/object-not-found') throw e; }
     }
-  } catch (e) { storageError = String(e?.code || e); }
-  return { count: a + b + c + photos, storageError };
+  }
 }
 // 로그인 기록(계정)까지 지운다. 로그인한 지 오래되면 다시 로그인하라는 오류가 나서 false를 돌려준다.
 export async function deleteAuthUser() {
