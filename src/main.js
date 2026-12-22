@@ -760,7 +760,7 @@ function sameCouponOf(v, draft = v.draft, coupons = state.coupons) {
 }
 const inTrash = (c) => c.status === 'trashed';
 // 새로 넣는 중이면 저장 버튼이 건너뛰기로 바뀐다. 고치는 중에는 건너뛸 것이 없어서 저장을 막기만 한다
-const sameText = (v, { coupon: c }) => `${inTrash(c) ? '휴지통에' : '이미'} 있는 ${v.editId ? `쿠폰이에요: ${c.productName}` : '쿠폰이니 건너뛸게요'}`;
+const sameText = (v, { coupon: c }) => `${inTrash(c) ? '휴지통에' : '이미'} 있는 ${v.editId ? '쿠폰과 번호가 같아서 저장할 수 없어요' : '쿠폰이니 건너뛸게요'}`;
 const mainButton = (v, same) => (same && !v.editId ? { action: 'form-skip', label: '건너뛰기' } : { action: 'form-save', label: '저장' });
 // 왜 저장할 수 없는지와 어느 쿠폰과 같은지. 쿠폰을 누르면 그 쿠폰으로 가고, 뒤로 누르면 적던 화면으로 돌아온다
 function sameHtml(v, same) {
@@ -772,6 +772,36 @@ function sameHtml(v, same) {
     <button class="couponbox box-${boxColorFor(c.id)}" data-action="same-open" data-id="${esc(c.id)}"><span class="thumbwrap"><span class="thumb">${thumbImg(c)}</span></span>
       <span class="txt"><span class="brand">${esc(c.issuer)}</span><span class="name">${esc(c.productName)}</span><span class="date">${esc(when)}</span></span>${ico('chevron-right', 'ico--sm')}</button></div>`;
 }
+// 저장 버튼은 위쪽 줄과 아래 칸에 하나씩 있고, 그때 보이는 쪽만 누를 수 있다
+let mainTimer;
+const mainButtons = () => [...$app.querySelectorAll('.form-main')];
+function setMain(v, same) {
+  clearTimeout(mainTimer);
+  const { action, label } = mainButton(v, same);
+  mainButtons().forEach((b) => { b.classList.remove('is-ok', 'is-no'); b.dataset.action = action; b.textContent = label; });
+}
+// 저장이 안 됐다: 버튼이 잠깐 빨갛게 바뀌고 이유 글과 함께 흔들린다. 연달아 눌러도 누를 때마다 흔들린다
+function showBlocked(v) {
+  clearTimeout(mainTimer);
+  const buttons = mainButtons();
+  const shaking = [...buttons, ...$app.querySelectorAll('.form-err')];
+  shaking.forEach((el) => el.classList.remove('is-no'));
+  void $app.offsetWidth; // 흔들림을 처음부터 다시 시작하게 한다
+  shaking.forEach((el) => el.classList.add('is-no'));
+  buttons.forEach((b) => { if (b.dataset.action === 'form-save' && !b.classList.contains('quicksave')) b.textContent = '저장할 수 없어요'; });
+  mainTimer = setTimeout(() => {
+    $app.querySelectorAll('.form-err').forEach((el) => el.classList.remove('is-no'));
+    if (state.view === v) setMain(v, sameCouponOf(v, { ...v.draft, ...readForm() }));
+  }, 1200);
+}
+// 저장됐다: 버튼에 체크와 글을 잠깐 보여 준 뒤 다음 화면으로 간다. 그동안은 다른 것이 눌리지 않게 한다
+const SAVED_MS = 500;
+async function showSaved(label) {
+  clearTimeout(mainTimer);
+  mainButtons().forEach((b) => { b.classList.remove('is-no'); b.classList.add('is-ok'); b.innerHTML = `${ico('check', 'ico--sm')}${label}`; });
+  $app.inert = true;
+  try { await new Promise((done) => { setTimeout(done, SAVED_MS); }); } finally { $app.inert = false; }
+}
 const sayForm = (text) => $app.querySelectorAll('.form-err').forEach((el) => { el.textContent = text; });
 // 적는 동안에는 화면을 다시 그리지 않고 안내만 바꾼다. 안내가 생기거나 없어져도 적던 칸은 제자리에 둔다
 function showSame(v, same) {
@@ -781,8 +811,7 @@ function showSame(v, same) {
   const field = slot.closest('.screen').contains(document.activeElement) ? document.activeElement : null;
   const before = field?.getBoundingClientRect().top;
   sayForm(same ? sameText(v, same) : '');
-  const { action, label } = mainButton(v, same);
-  $app.querySelectorAll('.form-main').forEach((b) => { b.dataset.action = action; b.textContent = label; });
+  setMain(v, same);
   if (slot.dataset.shown !== html) { slot.innerHTML = html; slot.dataset.shown = html; hydrateImages(slot); }
   if (field) slot.closest('.screen').scrollTop += field.getBoundingClientRect().top - before;
 }
@@ -1101,7 +1130,7 @@ async function saveForm() {
 async function saveDraft() {
   const v = state.view;
   const f = readForm();
-  const say = sayForm; // 먼저 비우지 않는다. 비웠다가 같은 글을 다시 쓰면 아래 칸이 줄었다 늘어 깜빡인다
+  const say = (text) => { sayForm(text); if (text) showBlocked(v); }; // 먼저 비우지 않는다. 비웠다가 같은 글을 다시 쓰면 아래 칸이 줄었다 늘어 깜빡인다
   if (f.expiryDate && !isValidDateStr(f.expiryDate)) { say('날짜를 다시 확인해 주세요'); return; }
   if (!f.productName.trim() && !f.barcodeValue && !v.draft.imageBlob) { say('이름이나 바코드 번호를 적어 주세요'); return; }
   try {
@@ -1110,6 +1139,7 @@ async function saveDraft() {
     if (state.view !== v) return;
     if (same) {
       showSame(v, same);
+      showBlocked(v);
       // 적는 중이면 위쪽 줄 아래에 이유가 나온다. 아니면 맨 위 안내를 보여 준다
       if (!document.documentElement.classList.contains('typing')) scrollTop();
       return;
@@ -1133,14 +1163,14 @@ async function saveDraft() {
         if (old) urlCache.delete(`t:${cur.imageId}`); // 화면에 남은 그림이 깨지지 않게 주소는 바로 지우지 않는다
       }
       await updateCoupon(v.editId, patch);
+      await showSaved('고쳤어요');
       state.view = { type: 'detail', id: v.editId, back: v.back };
-      toast('고쳤어요');
     } else {
       const d = v.draft;
       const image = d.imageBlob ? { blob: d.imageBlob, thumb: d.thumb, mimeType: d.imageBlob.type, sizeBytes: d.imageBlob.size, width: d.width, height: d.height, sha256: d.sha256 } : null;
       await createCoupon({ fields: { ...f, category: d.category, useIcon: d.useIcon, barcodeType: d.barcodeType, barcodeRegion: d.barcodeRegion, thumbRegion: d.thumbRegion || null }, image });
+      await showSaved('저장했어요');
       const more = await nextInQueue(v);
-      toast('저장했어요');
       if (more) { await afterChange(); scrollTop(); return; }
     }
     await afterChange();
