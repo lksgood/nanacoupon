@@ -19,7 +19,7 @@ vi.mock('../src/lib/firebase.js', () => ({
   raiseTidyMark: async (_u, ms) => { if (remote.markError) throw remote.markError; remote.mark = Math.max(remote.mark || 0, ms); },
   stampTombstone: async (_u, id) => { const c = remote.coupons.find((x) => x.id === id); if (!c) throw Object.assign(new Error('x'), { code: 'not-found' }); c.syncedAt = ++remote.clock; },
   deleteTombstone: async (_u, id, at) => { remote.coupons = remote.coupons.filter((x) => !(x.id === id && x.purged && x.syncedAt === at)); },
-  storageUpload: async (_u, kind, name, blob) => { if (remote.uploadError) throw remote.uploadError; remote.storage.set(`${kind}:${name}`, blob); },
+  storageUpload: async (_u, kind, name, blob) => { remote.uploading?.(); await remote.uploadGate; if (remote.uploadError) throw remote.uploadError; remote.storage.set(`${kind}:${name}`, blob); },
   storageDownload: async (_u, kind, name) => {
     remote.reads = (remote.reads || 0) + 1;
     const b = remote.storage.get(`${kind}:${name}`);
@@ -44,7 +44,7 @@ const img = () => ({ blob: blob(), thumb: blob('image/jpeg'), mimeType: 'image/p
 
 beforeEach(async () => {
   await db.coupons.clear(); await db.images.clear(); await db.settings.clear();
-  remote.coupons = []; remote.images = new Map(); remote.putCalls = []; remote.hang = false; remote.storage = new Map(); remote.storageError = null; remote.uploadError = null; remote.chunkError = null; remote.sweeps = 0; remote.reads = 0; remote.fetches = []; remote.counts = 0; remote.bundle = null; remote.bundleReads = 0; remote.bundlePuts = 0; remote.bundleError = null; remote.clock = Date.now(); remote.step = 1; remote.mark = null; remote.markError = null; remote.putError = null; remote.onFetch = null; setSyncTimeout(55000);
+  remote.coupons = []; remote.images = new Map(); remote.putCalls = []; remote.hang = false; remote.storage = new Map(); remote.storageError = null; remote.uploadError = null; remote.uploadGate = null; remote.uploading = null; remote.chunkError = null; remote.sweeps = 0; remote.reads = 0; remote.fetches = []; remote.counts = 0; remote.bundle = null; remote.bundleReads = 0; remote.bundlePuts = 0; remote.bundleError = null; remote.clock = Date.now(); remote.step = 1; remote.mark = null; remote.markError = null; remote.putError = null; remote.onFetch = null; setSyncTimeout(55000);
 });
 
 describe('동기화 실행', () => {
@@ -270,10 +270,14 @@ describe('사진을 Storage로 옮기기', () => {
   it('옮기는 중에 등록한 사진도 이어서 올린다', async () => {
     await createCoupon({ fields: { productName: 'a' }, image: photo(1) });
     await syncNow('u1');
+    let release;
+    remote.uploadGate = new Promise((r) => { release = r; }); // 첫 사진을 올리는 중에 멈춰 둔다
+    const started = new Promise((r) => { remote.uploading = r; });
     const p = movePhotos('u1');
-    await new Promise((r) => { setTimeout(r, 0); });
+    await started;
     await createCoupon({ fields: { productName: 'b' }, image: photo(2) });
     movePhotos('u1');
+    release();
     await p;
     expect((await photoCounts()).stored).toBe(2);
   });
