@@ -12,7 +12,7 @@ GPT·Codex·Claude와 사람이 작업 전에 읽는 공통 안내예요. 문서
 
 ## 앱 개요
 
-나나쿠폰은 가족 2명이 쓰는 기프티콘 보관 앱이에요. iPhone 홈 화면에 추가해서 쓰는 PWA이고, 쿠폰은 각자 따로 봐요(공유 없음). 쿠폰 사진에서 바코드와 유효기간을 읽어 보관하고, 만료 전에 알려 줘요. 주소는 https://lksgood.github.io/nanacoupon/ 이에요.
+나나쿠폰은 가족 2명이 쓰는 기프티콘 보관 앱이에요. iPhone 홈 화면에 추가해서 쓰는 PWA이고, 쿠폰은 각자 따로 봐요(공유 없음). 쿠폰 사진에서 바코드와 유효기간을 읽어 보관하고, 만료 전에 알려 줘요. 주소는 https://nanacoupon.web.app 이고, 옛 주소 https://lksgood.github.io/nanacoupon/ 도 이사가 끝날 때까지 같이 배포해요.
 
 ## 기술 스택
 
@@ -27,7 +27,7 @@ GPT·Codex·Claude와 사람이 작업 전에 읽는 공통 안내예요. 문서
 
 - 로그인한 구글 계정이 Firestore `config/allowlist` 문서의 `emails` 배열에 있어야 써요. 이 문서는 콘솔에서만 고쳐요(앱은 읽기·쓰기 불가).
 - 사용자 데이터는 `users/{uid}/…` 아래에만 있고 본인 uid만 읽고 써요. 규칙은 `firestore.rules`, `storage.rules`.
-- 서비스 계정 Secret이 없어서 규칙 파일을 고치면 사용자가 Firebase 콘솔에 직접 붙여 넣어야 해요(저장소 변경만으로 배포되지 않아요).
+- 서비스 계정 Secret(`FIREBASE_SERVICE_ACCOUNT`)이 있어서 main에 합치면 규칙·색인·`functions/`·Hosting이 Actions로 배포돼요. 새 구글 API가 필요한 기능을 넣으면 사용자가 구글 클라우드에서 그 API를 켜야 해요(배포 계정에는 켜는 권한이 없어요).
 - Firebase 웹 설정 값은 공개 값이라 `src/lib/firebase.js`에 있어요. 비밀 키는 코드에 넣지 않아요.
 - 쿠폰 캡처 이미지 같은 개인 이미지는 공개 저장소에 올리지 않아요.
 
