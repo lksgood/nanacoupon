@@ -1,7 +1,7 @@
 import { db, getSetting, setSetting } from './db.js';
 import { planSync, toRemote } from './sync.js';
 import * as fb from './firebase.js';
-import { fetchPhoto, queuePhotoDelete, HAS_CHUNKS } from './photoStore.js';
+import { fetchPhoto, queuePhotoDelete } from './photoStore.js';
 
 let running = null;
 export let SYNC_TIMEOUT_MS = 55000;
@@ -41,13 +41,13 @@ async function doSync(uid) {
       if (r.purged) {
         if (r.imageRemoved) {
           await db.images.delete(r.imageRemoved);
-          await queuePhotoDelete(uid, r.imageRemoved); // 옛 버전 앱은 조각만 지우므로 Storage 사진은 여기서 지운다
+          await queuePhotoDelete(uid, r.imageRemoved); // 지운 폰이 Storage 사진까지 못 지웠을 수 있다
         }
         await db.coupons.put({ ...r, dirty: 0 });
       } else {
         await db.coupons.put({ ...r, dirty: 0 });
+        pulled++; // 삭제 기록은 쿠폰이 아니라서 세지 않는다
       }
-      pulled++;
     } catch (e) {
       failed.push({ id: r.id, error: String(e?.code || e) });
     }
@@ -62,7 +62,6 @@ async function doSync(uid) {
     try {
       if (l.purged) {
         if (l.imageRemoved) {
-          await fb.deleteChunks(uid, l.imageRemoved);
           await queuePhotoDelete(uid, l.imageRemoved);
         }
       }
@@ -80,8 +79,8 @@ async function doSync(uid) {
   return { pulled, pushed, failed, pendingImages };
 }
 
-// 서버에 이미지 조각이 아직 없는 경우(다른 기기가 아직 못 올렸거나 옛 방식 쿠폰)는 오류가 아니라 "대기"로 센다.
-const PENDING_CODES = new Set(['image-missing', 'image-incomplete']);
+// 사진이 아직 Storage에 없거나 받을 수 없는 경우는 오류가 아니라 '대기'로 센다.
+const PENDING_CODES = new Set(['image-missing']);
 
 async function syncImages(uid) {
   const errors = [];
@@ -93,17 +92,14 @@ async function syncImages(uid) {
       if (img) {
         if ((c.thumbRev || 0) > (img.thumbRev || 0)) {
           // 다른 기기에서 상품 이미지를 다시 골랐다
-          const { blob: thumb } = await fetchPhoto(uid, 'thumbs', c.imageId, { rev: c.thumbRev, type: 'image/jpeg', chunks: !c.thumbInStorage });
-          await db.images.update(img.id, { thumb, thumbRev: c.thumbRev, sent: 0, stored: 0, cleared: 0 });
+          const thumb = await fetchPhoto(uid, 'thumbs', c.imageId, { rev: c.thumbRev, type: 'image/jpeg' });
+          await db.images.update(img.id, { thumb, thumbRev: c.thumbRev, sent: 1, stored: 1 });
         }
       } else {
         const mime = c.imageMime || 'image/jpeg';
-        const t = await fetchPhoto(uid, 'thumbs', c.imageId, { rev: c.thumbRev, type: 'image/jpeg', chunks: !c.thumbInStorage });
-        const o = await fetchPhoto(uid, 'images', c.imageId, { type: mime });
-        const { blob } = o;
-        const thumb = t.blob;
-        const stored = t.from === 'storage' && o.from === 'storage' ? 1 : 0;
-        await db.images.put({ id: c.imageId, couponId: c.id, blob, thumb, mimeType: mime, sizeBytes: blob.size, createdAt: c.createdAt, synced: stored ? 0 : HAS_CHUNKS, thumbRev: c.thumbRev || 0, sent: stored, stored });
+        const thumb = await fetchPhoto(uid, 'thumbs', c.imageId, { rev: c.thumbRev, type: 'image/jpeg' });
+        const blob = await fetchPhoto(uid, 'images', c.imageId, { type: mime });
+        await db.images.put({ id: c.imageId, couponId: c.id, blob, thumb, mimeType: mime, sizeBytes: blob.size, createdAt: c.createdAt, thumbRev: c.thumbRev || 0, sent: 1, stored: 1 });
       }
     } catch (e) {
       if (PENDING_CODES.has(e?.code)) pendingImages++;

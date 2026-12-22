@@ -28,5 +28,5 @@ export async function clearLocalData() {
 
 // 서버 데이터를 지운 뒤 다시 로그인하면 이 폰의 사진을 새로 올리게 한다.
 export async function markPhotosUnsent() {
-  await db.images.toCollection().modify({ synced: 0, sent: 0, stored: 0, cleared: 0 });
+  await db.images.toCollection().modify({ sent: 0, stored: 0 });
 }

@@ -2,7 +2,7 @@ import { initializeApp } from 'firebase/app';
 import { getAuth, deleteUser, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult, onAuthStateChanged, signOut } from 'firebase/auth';
 import { getMessaging, getToken, deleteToken, isSupported } from 'firebase/messaging';
 import { getStorage, ref, uploadBytes, getBytes, deleteObject, listAll } from 'firebase/storage';
-import { initializeFirestore, collection, getDocs, doc, setDoc, deleteDoc, limit, query, where } from 'firebase/firestore';
+import { initializeFirestore, collection, getDocs, doc, setDoc, deleteDoc, limit, query } from 'firebase/firestore';
 
 const env = import.meta.env;
 // 웹 앱 설정 값은 비밀이 아니라 화면에 그대로 들어가는 공개 값이에요(접근은 보안 규칙과 허용 목록이 막아요).
@@ -51,11 +51,11 @@ export async function loginWithGoogle() {
 export const redirectResult = () => getRedirectResult(auth);
 export const logout = () => signOut(auth);
 
-// 서버에 있는 내 쿠폰·사진(Storage와 조각)을 모두 지운다. Storage를 못 지웠으면 storageError에 까닭을 담는다.
-async function deleteCollection(col) {
+// 서버에 있는 내 쿠폰·사진을 모두 지운다. Storage를 못 지웠으면 storageError에 까닭을 담는다.
+async function deleteCollection(col, size = 200) {
   let n = 0;
   for (;;) {
-    const snap = await getDocs(query(col, limit(200)));
+    const snap = await getDocs(query(col, limit(size)));
     if (snap.empty) return n;
     await Promise.all(snap.docs.map((d) => deleteDoc(d.ref)));
     n += snap.size;
@@ -63,7 +63,7 @@ async function deleteCollection(col) {
 }
 export async function deleteAllUserData(uid) {
   const a = await deleteCollection(collection(fs, 'users', uid, 'coupons'));
-  const b = await deleteCollection(collection(fs, 'users', uid, 'imgdata'));
+  const b = await deleteOldPhotos(uid);
   const c = await deleteCollection(collection(fs, 'users', uid, 'devices'));
   let photos = 0;
   let storageError = null;
@@ -111,23 +111,8 @@ export async function storageList(uid, kind) {
   return (await listAll(ref(storage, `users/${uid}/${kind}`))).items.map((i) => i.name);
 }
 
-// ---- 사진: Firestore 조각(옛 방식) ----
-// v0.8까지 올린 사진을 받고 지우는 데만 쓴다. 새로 올리지 않는다.
-import { joinChunks } from './chunks.js';
-
-const chunkCol = (uid) => collection(fs, 'users', uid, 'imgdata');
-
-export async function downloadImage(uid, kind, id, type) {
-  const snap = await getDocs(query(chunkCol(uid), where('imageId', '==', id)));
-  const rows = snap.docs.map((d) => d.data()).filter((r) => r.kind === kind);
-  if (!rows.length) throw Object.assign(new Error('image chunks missing'), { code: 'image-missing' });
-  const bytes = joinChunks(rows.map((r) => ({ i: r.i, n: r.n, data: r.data.toUint8Array() })));
-  return new Blob([bytes], { type: rows[0].mime || type || 'image/jpeg' });
-}
-export async function deleteChunks(uid, id) {
-  const snap = await getDocs(query(chunkCol(uid), where('imageId', '==', id)));
-  await Promise.all(snap.docs.map((d) => deleteDoc(d.ref)));
-}
+// v0.8까지 Firestore에 올린 사진 지우기(photoStore의 sweepOldPhotos가 확인을 마친 뒤 한 번 부른다)
+export const deleteOldPhotos = (uid) => deleteCollection(collection(fs, 'users', uid, 'imgdata'), 20);
 
 // ---- 만료 알림(웹 푸시) ----
 // 푸시 인증 키(VAPID)는 Firebase 콘솔 > 프로젝트 설정 > 클라우드 메시징 > 웹 푸시 인증서에서 만든 공개 키예요.
