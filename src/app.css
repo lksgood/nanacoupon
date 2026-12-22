@@ -403,3 +403,7 @@ body:has(.update-bar) #toast{bottom:calc(var(--tabbar-h) + 16px + 78px)}
 .barcode-box .code{white-space:nowrap}
 /* Jua는 글자가 줄 가운데보다 0.08em 위에 그려진다. 글자만 든 버튼은 그만큼 내려서 가운데 오게 한다 */
 .navbar:not(.is-large) .nb-title,.btn:not(:has(.ico)),.segmented .seg,.picseg .seg,.usage-seg button,.alert .al-actions button,.tabbar .badge{padding-top:.16em}
+/* 같은 쿠폰이 있어서 저장할 수 없다는 안내 */
+.samecard{background:var(--box-pink)}
+.samecard .t-footnote{color:var(--ink)}
+.samecard .txt>span{display:block}
