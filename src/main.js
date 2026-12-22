@@ -26,6 +26,7 @@ import { initBarcode, detectBarcode, groupDigits, canStretchBarcode } from './li
 import { shrinkImage, decode, toImageData, suggestProductRegion, cropSquare, cropBarcode, sha256Hex, MAX_BYTES } from './lib/image.js';
 import * as fb from './lib/firebase.js';
 import { releases } from './lib/releaseNotes.js';
+import { findUpdate, applyUpdate, CHECK_EVERY_MS } from './lib/appUpdate.js';
 import { syncNow, pendingCount, lastSyncAt } from './lib/syncRunner.js';
 import { fetchPhoto, movePhotos, stopMovingPhotos, forgetStorageProblem, photoCounts, storageProblem, problemText } from './lib/photoStore.js';
 import { keepViewport } from './lib/viewportKeeper.js';
@@ -52,6 +53,7 @@ const state = {
   pending: 0,
   persisted: null,
   loginError: '',
+  update: null, // 새 버전이 나왔으면 그 번호
 };
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -616,6 +618,11 @@ function centerScreen(inner) {
 let renderSeq = 0;
 let composing = false; let renderAfterCompose = false;
 let sorting = false; // 홈 영역이나 상세의 바코드를 끄는 중
+// 새 버전 알림 줄. 하단 메뉴가 있는 화면에만 나와서, 등록·수정하던 글자를 새로고침으로 잃지 않는다
+function updateBarHtml() {
+  if (!state.update) return '';
+  return `<div class="update-bar" role="status"><span>새 버전(v${esc(state.update)})이 나왔어요</span><button class="btn btn-sm btn-filled" data-action="update">업데이트</button></div>`;
+}
 async function render() {
   if (sorting) return; // 끄는 동안은 화면을 갈아끼우지 않는다. 놓으면 다시 그린다
   if (composing) { renderAfterCompose = true; return; } // 한글을 조합하는 동안은 화면을 갈아끼우지 않는다
@@ -645,7 +652,7 @@ async function render() {
   const q = document.getElementById('q');
   const hadFocus = q && document.activeElement === q;
   const caret = hadFocus ? q.selectionStart : 0;
-  $app.innerHTML = `<main class="screen ${tabbar ? 'has-tabbar' : ''}">${html}</main>${tabbar ? `<div class="tabbar-wrap">${tabbarHtml()}</div>` : ''}`;
+  $app.innerHTML = `<main class="screen ${tabbar ? 'has-tabbar' : ''} ${tabbar && state.update ? 'has-update' : ''}">${html}</main>${tabbar ? `<div class="tabbar-wrap">${updateBarHtml()}${tabbarHtml()}</div>` : ''}`;
   if (hadFocus) { const n = document.getElementById('q'); n?.focus(); n?.setSelectionRange(caret, caret); }
   window.scrollTo(0, keepScroll);
   hydrateImages($app);
@@ -1215,6 +1222,7 @@ document.addEventListener('click', async (e) => {
       }
       break;
     case 'sync': runSync(true); break;
+    case 'update': el.disabled = true; el.textContent = '바꾸는 중…'; applyUpdate(); break;
     default: break;
   }
 });
@@ -1298,7 +1306,7 @@ async function boot() {
       if (state.settings.lockHash && shouldLock(hiddenAt, Date.now(), state.settings.lockDelay)) lockNow();
       hiddenAt = null;
     }
-    if (document.visibilityState === 'visible') { runSync(); if (state.view?.type === 'detail') manageWakeLock(true); }
+    if (document.visibilityState === 'visible') { runSync(); checkUpdate(); if (state.view?.type === 'detail') manageWakeLock(true); }
   });
 
   if (!fb.firebaseConfigured) { state.gate = 'app'; openFromLink(); render(); }
@@ -1309,15 +1317,15 @@ async function boot() {
   registerSW();
 }
 function registerSW() {
-  if (!('serviceWorker' in navigator) || !import.meta.env.PROD) return;
-  navigator.serviceWorker.register(`${import.meta.env.BASE_URL}sw.js`).then((reg) => {
-    reg.addEventListener('updatefound', () => {
-      const w = reg.installing;
-      w?.addEventListener('statechange', () => {
-        if (w.state === 'installed' && navigator.serviceWorker.controller) toast('새 버전이 있어요. 앱을 닫았다 다시 열면 적용돼요');
-      });
-    });
-  }).catch((e) => console.warn('sw', e));
+  if (!import.meta.env.PROD) return;
+  navigator.serviceWorker?.register(`${import.meta.env.BASE_URL}sw.js`).catch((e) => console.warn('sw', e));
+  checkUpdate();
+  setInterval(() => { if (document.visibilityState === 'visible') checkUpdate(); }, CHECK_EVERY_MS);
+}
+async function checkUpdate() {
+  if (!import.meta.env.PROD || state.update) return;
+  state.update = await findUpdate(`${import.meta.env.BASE_URL}version.json`, __VERSION__);
+  if (state.update) renderAfterSync();
 }
 
 ['gesturestart', 'gesturechange', 'gestureend'].forEach((t) => document.addEventListener(t, (e) => e.preventDefault()));

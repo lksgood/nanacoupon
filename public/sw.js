@@ -6,6 +6,11 @@ self.addEventListener('install', () => {
   // 새 버전은 기다렸다가 앱을 다시 열 때 적용한다(skipWaiting 안 함)
 });
 
+// 앱에서 업데이트 버튼을 누르면 기다리지 않고 바로 바꾼다
+self.addEventListener('message', (event) => {
+  if (event.data === 'skip-waiting') self.skipWaiting();
+});
+
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim()),
@@ -18,6 +23,7 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
   if (url.pathname.includes('/__/')) return; // Firebase 로그인 보조 경로
+  if (url.pathname.endsWith('/version.json')) return; // 새 버전 확인은 늘 서버에 묻는다
 
   if (req.mode === 'navigate') {
     // 화면은 네트워크 우선, 안 되면 저장해 둔 것.

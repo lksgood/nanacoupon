@@ -254,3 +254,9 @@ input[type=date]{min-height:30px;font:400 16px var(--font-body)}
 
 /* iOS가 화면 기준을 어긋난 채 남겼을 때(src/lib/viewportKeeper.js) 화면에 고정한 것들을 어긋난 만큼 내려 화면 끝에 맞춘다 */
 .vv-shifted :is(.tabbar-wrap,.overlay-scrim,.viewer,.bcfull,#toast,#lock){translate:0 var(--vv-shift)}
+
+/* 새 버전 알림 줄: 하단 메뉴 바로 위 */
+.update-bar{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 var(--sp-16,16px) 10px;padding:10px 10px 10px 16px;background:var(--box-lemon);color:var(--label);border:var(--outline);border-radius:var(--r-lg,16px);font:400 15px var(--font-body)}
+.update-bar .btn{flex:none}
+.screen.has-update{padding-bottom:calc(var(--tabbar-h) + 28px + 66px)}
+body:has(.update-bar) #toast{bottom:calc(var(--tabbar-h) + 16px + 66px)}
