@@ -407,3 +407,13 @@ body:has(.update-bar) #toast{bottom:calc(var(--tabbar-h) + 16px + 78px)}
 .samecard{background:var(--box-pink)}
 .samecard .t-footnote{color:var(--ink)}
 .samecard .txt>span{display:block}
+/* 저장·건너뛰기 버튼: 누르는 동안 아래로 쑥 내려간다. 눌림은 바로, 올라오는 것만 부드럽게 */
+.savebar .form-main{box-shadow:0 5px 0 color-mix(in srgb,var(--ink) 45%,#fff);margin-bottom:5px}
+.savebar .form-main:active{transform:translateY(5px);box-shadow:none;transition:none}
+.quicksave:active{transform:scale(.92);transition:none}
+.savebar .form-main.is-ok{background:var(--box-mint);color:var(--ink)}
+.savebar .form-main.is-no{background:var(--urgent);color:var(--on-urgent)}
+.quicksave.is-no{color:var(--urgent-ink)}
+.is-no{animation:shake .36s}
+@keyframes shake{20%,60%{translate:-6px 0}40%,80%{translate:6px 0}}
+@media (prefers-reduced-motion:reduce){.is-no{animation:none}}
