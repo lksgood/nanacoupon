@@ -65,7 +65,7 @@ describe('가게와 이름', () => {
 });
 
 describe('한 번에', () => {
-  it('아무 글도 없으면 모두 빈 값', () => { expect(parseCoupon(null)).toEqual({ expiryDate: '', amount: '', issuer: '', productName: '' }); });
+  it('아무 글도 없으면 모두 빈 값', () => { expect(parseCoupon(null)).toEqual({ expiryDate: '', amount: '', issuer: '', productName: '', category: '' }); });
   it('쿠폰 하나에서 네 값을 모두 추림', () => {
     expect(parseCoupon(KAKAO2)).toMatchObject({ expiryDate: '2027-02-13', issuer: 'GS25', productName: '롯데)아몬드빼빼로(지함)' });
   });
