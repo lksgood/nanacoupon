@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { daysLeft, urgency, formatDday, isValidDateStr, trashDaysLeft, isTrashDue, parseLooseDate, formatExpiry, formatMonthDay, DAY_MS } from '../src/lib/dates.js';
+import { daysLeft, urgency, formatDday, isValidDateStr, trashDaysLeft, isTrashDue, parseLooseDate, formatExpiry, formatMonthDay, DAY_MS, hourLabel } from '../src/lib/dates.js';
 
 const at = (y, m, d, h = 12, mi = 0) => new Date(y, m - 1, d, h, mi);
 
@@ -86,5 +86,14 @@ describe('서울 시각으로 바꾸기', () => {
     const now = new Date('2026-12-22T03:00:00Z');
     const diff = 9 + now.getTimezoneOffset() / 60;
     for (const h of [0, 9, 23]) expect(seoulHour(h, now)).toBe((((h + Math.floor(diff)) % 24) + 24) % 24);
+  });
+});
+
+describe('hourLabel', () => {
+  it('0시와 12시를 구분하고 나머지는 오전·오후로 적는다', () => {
+    expect([0, 1, 9, 11, 12, 13, 19, 23].map(hourLabel)).toEqual(['밤 12시', '오전 1시', '오전 9시', '오전 11시', '낮 12시', '오후 1시', '오후 7시', '오후 11시']);
+  });
+  it('24개가 모두 다르다', () => {
+    expect(new Set(Array.from({ length: 24 }, (_, h) => hourLabel(h))).size).toBe(24);
   });
 });
