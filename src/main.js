@@ -461,8 +461,8 @@ function photoRow() {
   const p = state.photos;
   if (!p?.total && !p?.problem) return '';
   const sub = p.problem ? `${problemText(p.problem.code)} (${p.problem.code}). 이 폰의 사진은 그대로 있어요.`
-    : p.stored < p.total ? '동기화할 때마다 이어서 올려요' : '모두 올렸고, 다시 받아지는 것도 확인했어요';
-  return `<li class="row"><span>사진 저장소(Storage)<span class="sub">${esc(sub)}</span></span><span class="trail" style="white-space:nowrap">${p.stored}/${p.total}장</span></li>`;
+    : p.stored < p.total ? '동기화할 때마다 이어서 올려요' : ''; // 다 올렸으면 숫자만 보여 준다
+  return `<li class="row"><span>사진 저장소(Storage)${sub ? `<span class="sub">${esc(sub)}</span>` : ''}</span><span class="trail" style="white-space:nowrap">${p.stored}/${p.total}장</span></li>`;
 }
 function settingsHtml() {
   const s = state.settings;
