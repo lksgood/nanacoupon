@@ -19,7 +19,7 @@ GPT·Codex·Claude와 사람이 작업 전에 읽는 공통 안내예요. 문서
 - 앱: Vite + 바닐라 JS(프레임워크 없음), 화면은 `src/main.js`에서 문자열로 그려요. 스타일은 `src/tokens.css`(디자인 시스템)와 `src/app.css`
 - 기기 저장: Dexie(IndexedDB). 기기가 항상 먼저고, 로그인하면 서버와 동기화
 - 바코드: zxing-wasm, 사진 글자 읽기: tesseract.js(첫 사용 때 약 12MB 내려받음)
-- 서버: Firebase(프로젝트 `nanacoupon`). Auth 구글 로그인, Firestore(서울), 만료 알림용 Cloud Functions와 웹 푸시(FCM)
+- 서버: Firebase(프로젝트 `nanacoupon`). Auth 구글 로그인, Firestore(서울, 쿠폰 정보), Storage(US-WEST1, 사진), 만료 알림용 Cloud Functions와 웹 푸시(FCM)
 - 호스팅: GitHub Pages, 배포는 GitHub Actions
 - 테스트: vitest(`test/`)
 
@@ -35,7 +35,8 @@ GPT·Codex·Claude와 사람이 작업 전에 읽는 공통 안내예요. 문서
 
 - `config/allowlist`: 허용 이메일 목록(콘솔에서만 수정)
 - `users/{uid}/coupons/{couponId}`: 쿠폰 정보. 마지막 변경(`updatedAt`)이 이기는 방식
-- `users/{uid}/imgdata/{imageId-종류-번호}`: 이미지 조각(Firestore 문서에 나눠 저장, Storage는 쓰지 않음)
+- Storage `users/{uid}/images/{imageId}`, `users/{uid}/thumbs/{imageId}`(상품 그림을 다시 고르면 `{imageId}.r번호`): 쿠폰 사진. 버킷 CORS에 앱 주소가 있어야 앱이 받을 수 있어요([결정사항](docs/결정사항.md))
+- `users/{uid}/imgdata/…`: v0.8까지 쓰던 사진 조각. 새로 올리지 않고, Storage로 옮긴 것이 확인되면 앱이 지워요(`src/lib/photoStore.js`)
 - `users/{uid}/devices/{token}`: 기기별 푸시 토큰, 알림 시각, 임박 기준
 - Cloud Functions `functions/`: 매시 정각 `expiryPush`가 만료 임박·당일 쿠폰을 푸시(규칙은 `functions/notify.js`)
 

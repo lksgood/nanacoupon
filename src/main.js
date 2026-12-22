@@ -6,7 +6,7 @@ import './tokens.css';
 import './app.css';
 import zxingWasmUrl from 'zxing-wasm/reader/zxing_reader.wasm?url';
 
-import { db, getSetting, setSetting, clearLocalData } from './lib/db.js';
+import { db, getSetting, setSetting, clearLocalData, markPhotosUnsent } from './lib/db.js';
 import {
   boxColorFor, compareByExpiry, matchesQuery, isExpiring, parseThreshold, THRESHOLD_MIN, THRESHOLD_MAX, createCoupon, updateCoupon,
   trashCoupon, restoreCoupon, purgeCoupon, purgeExpiredTrash, listCoupons,
@@ -27,6 +27,7 @@ import { shrinkImage, decode, toImageData, suggestProductRegion, cropSquare, cro
 import * as fb from './lib/firebase.js';
 import { releases } from './lib/releaseNotes.js';
 import { syncNow, pendingCount, lastSyncAt } from './lib/syncRunner.js';
+import { fetchPhoto, movePhotos, stopMovingPhotos, forgetStorageProblem, photoCounts, storageProblem, problemText } from './lib/photoStore.js';
 import { keepViewport } from './lib/viewportKeeper.js';
 
 const $app = document.getElementById('app');
@@ -46,6 +47,7 @@ const state = {
   syncing: false,
   syncError: '',
   imagesPending: 0,
+  photos: null, // Storage에 올린 사진 수 { total, stored, unsent, problem }
   lastSync: null,
   pending: 0,
   persisted: null,
@@ -201,7 +203,7 @@ async function runSync(manual = false) {
   state.syncing = true;
   state.syncError = '';
   const hadNone = (await db.coupons.count()) === 0; // 새로 설치했거나 비운 폰이면 끝난 뒤 불러온 결과를 알려 준다
-  if (manual) toast('동기화 중…');
+  if (manual) { toast('동기화 중…'); await forgetStorageProblem(); }
   renderAfterSync();
   try {
     const r = await withTimeout(syncNow(state.user.uid), 60000);
@@ -222,7 +224,21 @@ async function runSync(manual = false) {
   state.syncing = false;
   state.lastSync = await lastSyncAt();
   await reload();
+  await refreshPhotoCounts();
   renderAfterSync();
+  moveToStorage();
+}
+async function refreshPhotoCounts() {
+  state.photos = { ...(await photoCounts()), problem: await storageProblem() };
+}
+// 쿠폰 동기화가 끝난 뒤 뒤에서 돈다. 설정 화면을 보고 있을 때만 숫자를 새로 그린다
+async function moveToStorage() {
+  if (!state.user) return;
+  try {
+    await movePhotos(state.user.uid);
+    await refreshPhotoCounts();
+  } catch (e) { console.warn('photo move failed', e); }
+  if (state.tab === 'settings' && !state.view) render();
 }
 
 /* ---------- 도우미 ---------- */
@@ -440,6 +456,14 @@ async function syncPushSettings() {
 function toggleRow(key, label, on) {
   return `<li class="row"><span>${esc(label)}</span><span class="trail"><button class="toggle" role="switch" aria-checked="${on}" aria-label="${esc(label)}" data-action="toggle" data-key="${key}"></button></span></li>`;
 }
+// 사진을 Storage에 올리고 다시 받아서 확인한 수
+function photoRow() {
+  const p = state.photos;
+  if (!p?.total && !p?.problem) return '';
+  const sub = p.problem ? `${problemText(p.problem.code)} (${p.problem.code}). 이 폰의 사진은 그대로 있어요.`
+    : p.stored < p.total ? '동기화할 때마다 이어서 올려요' : '모두 올렸고, 다시 받아지는 것도 확인했어요';
+  return `<li class="row"><span>사진 저장소(Storage)<span class="sub">${esc(sub)}</span></span><span class="trail" style="white-space:nowrap">${p.stored}/${p.total}장</span></li>`;
+}
 function settingsHtml() {
   const s = state.settings;
   const standalone = window.matchMedia('(display-mode: standalone)').matches || navigator.standalone;
@@ -449,6 +473,7 @@ function settingsHtml() {
       ? `<li class="row"><span>${esc(state.user.email)}<span class="sub">${state.syncing ? '동기화 중…' : state.syncError ? esc(state.syncError) : state.lastSync ? '마지막 동기화 ' + new Date(state.lastSync).toLocaleString('ko-KR') : '아직 동기화 전'}</span></span></li>
          <li class="row"><span>아직 올리지 않은 변경</span><span class="trail">${state.pending}건</span></li>
          ${state.imagesPending ? `<li class="row"><span>이미지를 아직 못 받은 쿠폰<span class="sub">다른 폰에서 올리면 받아져요. 필요 없으면 지워도 돼요.</span></span><span class="trail">${state.imagesPending}개</span></li>` : ''}
+         ${photoRow()}
          <li class="row clickable" data-action="sync"><span>지금 동기화</span><span class="trail">${ico('chevron-right', 'ico--sm')}</span></li>
          <li class="row clickable" data-action="logout"><span style="color:var(--urgent-ink)">로그아웃</span></li>`
       : `<li class="row clickable" data-action="login"><span>구글로 로그인</span><span class="trail">${ico('chevron-right', 'ico--sm')}</span></li>`;
@@ -639,7 +664,7 @@ async function readOriginal(imageId) {
     const c = state.coupons.find((x) => x.imageId === imageId);
     if (!state.user || !c) return null;
     try {
-      const blob = await fb.downloadImage(state.user.uid, 'images', imageId, row.mimeType || c.imageMime || 'image/jpeg');
+      const { blob } = await fetchPhoto(state.user.uid, 'images', imageId, { type: row.mimeType || c.imageMime || 'image/jpeg' });
       await db.images.update(imageId, { blob });
       toast('원본 이미지를 서버에서 다시 받았어요');
       return blob;
@@ -838,9 +863,10 @@ async function saveForm() {
       if (v.draft.newThumb && cur?.imageId) {
         // 상품 이미지를 다시 골랐다: 이 폰의 썸네일을 바꾸고, 다른 기기가 알 수 있게 번호를 올린다
         const rev = (cur.thumbRev || 0) + 1;
-        await db.images.update(cur.imageId, { thumb: v.draft.newThumb, thumbRev: rev, synced: 1 });
+        await db.images.update(cur.imageId, { thumb: v.draft.newThumb, thumbRev: rev, synced: 0, sent: 0, stored: 0 });
         patch.thumbRegion = v.draft.thumbRegion;
         patch.thumbRev = rev;
+        patch.thumbInStorage = true; // 옛 조각에는 예전 그림이 있으니 다른 폰이 그걸 받지 않게
         const old = urlCache.get(`t:${cur.imageId}`);
         if (old) urlCache.delete(`t:${cur.imageId}`); // 화면에 남은 그림이 깨지지 않게 주소는 바로 지우지 않는다
       }
@@ -1161,7 +1187,9 @@ document.addEventListener('click', async (e) => {
     case 'login': doLogin(); break;
     case 'logout':
       if (await confirmDialog({ title: '로그아웃할까요?', message: '로그아웃하면 이 폰의 쿠폰을 지울지도 물어봐요.', ok: '로그아웃' })) {
-        if (state.pending > 0 && !(await confirmDialog({ title: '아직 올리지 못한 변경이 있어요', message: `${state.pending}건이 서버에 올라가지 않았어요. 이 상태에서 로그아웃하면 지운 뒤 복구할 수 없을 수 있어요. 계속할까요?`, ok: '계속', destructive: true }))) break;
+        await refreshPhotoCounts();
+        const unsent = state.photos.unsent;
+        if (state.pending + unsent > 0 && !(await confirmDialog({ title: '아직 올리지 못한 변경이 있어요', message: `쿠폰 ${state.pending}건, 사진 ${unsent}장이 서버에 올라가지 않았어요. 이 상태에서 로그아웃하면 지운 뒤 복구할 수 없을 수 있어요. 계속할까요?`, ok: '계속', destructive: true }))) break;
         if (state.settings.notifOn) { await fb.disablePush(state.user.uid, state.settings.pushToken); state.settings.notifOn = false; state.settings.pushToken = ''; await setSetting('notifOn', false); await setSetting('pushToken', ''); }
         const wipe = await confirmDialog({ title: '이 폰의 쿠폰도 지울까요?', message: '남겨 두면 같은 계정으로 다시 로그인할 때 그대로 쓰고, 지우면 다시 로그인할 때 서버에서 불러와요. 취소를 누르면 남겨요.', ok: '지우기', destructive: true });
         if (wipe) { await clearLocalData(); await loadSettings(); state.coupons = []; urlCache.clear(); barcodeCache.clear(); }
@@ -1172,7 +1200,14 @@ document.addEventListener('click', async (e) => {
       if (await confirmDialog({ title: '서버 데이터를 모두 지울까요?', message: '서버에 올려 둔 쿠폰과 이미지가 모두 지워져요. 이 폰의 쿠폰은 남지만 다른 기기에서는 사라져요. 되돌릴 수 없어요.', ok: '모두 지우기', destructive: true })
         && await confirmDialog({ title: '정말 지울까요?', message: '한 번 더 확인해요. 서버 데이터는 복구할 수 없어요.', ok: '지우기', destructive: true })) {
         try {
-          const n = await fb.deleteAllUserData(state.user.uid);
+          await stopMovingPhotos();
+          const { count: n, storageError } = await fb.deleteAllUserData(state.user.uid);
+          await markPhotosUnsent();
+          if (storageError) { // 계정을 지우면 남은 사진을 지울 수 없게 되므로 로그인 기록은 남긴다
+            await fb.logout();
+            noticeDialog({ title: '사진을 다 지우지 못했어요', message: `쿠폰 정보는 지웠지만 저장소의 사진이 남았을 수 있어요 (${storageError}). 다시 로그인해서 한 번 더 지워 주세요.` });
+            break;
+          }
           const authGone = await fb.deleteAuthUser();
           await setSetting('lastSyncAt', null);
           toast(`서버 데이터 ${n}건을 지웠어요${authGone ? '' : ' (로그인 기록은 남아 있어요)'}`);

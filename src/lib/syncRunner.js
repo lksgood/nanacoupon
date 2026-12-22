@@ -1,6 +1,7 @@
 import { db, getSetting, setSetting } from './db.js';
 import { planSync, toRemote } from './sync.js';
 import * as fb from './firebase.js';
+import { fetchPhoto, queuePhotoDelete, HAS_CHUNKS } from './photoStore.js';
 
 let running = null;
 export let SYNC_TIMEOUT_MS = 55000;
@@ -38,7 +39,10 @@ async function doSync(uid) {
   for (const r of pull) {
     try {
       if (r.purged) {
-        if (r.imageRemoved) await db.images.delete(r.imageRemoved);
+        if (r.imageRemoved) {
+          await db.images.delete(r.imageRemoved);
+          await queuePhotoDelete(uid, r.imageRemoved); // 옛 버전 앱은 조각만 지우므로 Storage 사진은 여기서 지운다
+        }
         await db.coupons.put({ ...r, dirty: 0 });
       } else {
         await db.coupons.put({ ...r, dirty: 0 });
@@ -49,7 +53,7 @@ async function doSync(uid) {
     }
   }
 
-  // 이미지: 서버에 아직 없는 것(옛 방식 포함)은 올리고, 쿠폰만 있고 이미지가 없는 것은 받는다.
+  // 이미지: 쿠폰만 있고 이미지가 없는 것을 받는다. 올리기는 동기화가 끝난 뒤 photoStore의 movePhotos가 한다.
   // 이미지 때문에 쿠폰 목록이 막히지 않게 쿠폰은 먼저 저장해 둔다.
   const { errors: imgErrors, pendingImages } = await syncImages(uid);
   failed.push(...imgErrors);
@@ -58,8 +62,8 @@ async function doSync(uid) {
     try {
       if (l.purged) {
         if (l.imageRemoved) {
-          await fb.deleteImage(uid, 'images', l.imageRemoved);
-          await fb.deleteImage(uid, 'thumbs', l.imageRemoved);
+          await fb.deleteChunks(uid, l.imageRemoved);
+          await queuePhotoDelete(uid, l.imageRemoved);
         }
       }
       await fb.putRemoteCoupon(uid, toRemote(l));
@@ -76,8 +80,6 @@ async function doSync(uid) {
   return { pulled, pushed, failed, pendingImages };
 }
 
-export const IMAGE_SYNC_VERSION = 2;
-
 // 서버에 이미지 조각이 아직 없는 경우(다른 기기가 아직 못 올렸거나 옛 방식 쿠폰)는 오류가 아니라 "대기"로 센다.
 const PENDING_CODES = new Set(['image-missing', 'image-incomplete']);
 
@@ -89,20 +91,19 @@ async function syncImages(uid) {
     try {
       const img = await db.images.get(c.imageId);
       if (img) {
-        if (img.synced !== IMAGE_SYNC_VERSION) {
-          await fb.uploadImage(uid, 'images', img.id, img.blob);
-          await fb.uploadImage(uid, 'thumbs', img.id, img.thumb);
-          await db.images.update(img.id, { synced: IMAGE_SYNC_VERSION });
-        } else if ((c.thumbRev || 0) > (img.thumbRev || 0)) {
+        if ((c.thumbRev || 0) > (img.thumbRev || 0)) {
           // 다른 기기에서 상품 이미지를 다시 골랐다
-          const thumb = await fb.downloadImage(uid, 'thumbs', c.imageId, 'image/jpeg');
-          await db.images.update(img.id, { thumb, thumbRev: c.thumbRev });
+          const { blob: thumb } = await fetchPhoto(uid, 'thumbs', c.imageId, { rev: c.thumbRev, type: 'image/jpeg', chunks: !c.thumbInStorage });
+          await db.images.update(img.id, { thumb, thumbRev: c.thumbRev, sent: 0, stored: 0, cleared: 0 });
         }
       } else {
         const mime = c.imageMime || 'image/jpeg';
-        const thumb = await fb.downloadImage(uid, 'thumbs', c.imageId, 'image/jpeg');
-        const blob = await fb.downloadImage(uid, 'images', c.imageId, mime);
-        await db.images.put({ id: c.imageId, couponId: c.id, blob, thumb, mimeType: mime, sizeBytes: blob.size, createdAt: c.createdAt, synced: IMAGE_SYNC_VERSION, thumbRev: c.thumbRev || 0 });
+        const t = await fetchPhoto(uid, 'thumbs', c.imageId, { rev: c.thumbRev, type: 'image/jpeg', chunks: !c.thumbInStorage });
+        const o = await fetchPhoto(uid, 'images', c.imageId, { type: mime });
+        const { blob } = o;
+        const thumb = t.blob;
+        const stored = t.from === 'storage' && o.from === 'storage' ? 1 : 0;
+        await db.images.put({ id: c.imageId, couponId: c.id, blob, thumb, mimeType: mime, sizeBytes: blob.size, createdAt: c.createdAt, synced: stored ? 0 : HAS_CHUNKS, thumbRev: c.thumbRev || 0, sent: stored, stored });
       }
     } catch (e) {
       if (PENDING_CODES.has(e?.code)) pendingImages++;
