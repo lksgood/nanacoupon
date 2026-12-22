@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { localParts, daysBetween, messageFor } from '../functions/notify.js';
+import { alertDates, localParts, daysBetween, messageFor } from '../functions/notify.js';
 
 const KST = 'Asia/Seoul';
 // 2026-12-21 09:00 KST = 2026-12-21 00:00 UTC
@@ -22,8 +22,18 @@ describe('날짜 차이', () => {
   });
 });
 
+describe('읽을 만료일', () => {
+  it('오늘과 기준일만, 기준일이 0이면 오늘만', () => {
+    expect(alertDates(dev, at9)).toEqual(['2026-12-21', '2026-12-24']);
+    expect(alertDates({ ...dev, threshold: 0 }, at9)).toEqual(['2026-12-21']);
+  });
+  it('해와 윤년을 넘긴다', () => {
+    expect(alertDates({ ...dev, threshold: 15 }, at9)[1]).toBe('2027-01-05');
+    expect(alertDates(dev, new Date('2028-02-27T00:00:00Z'))[1]).toBe('2028-03-01');
+  });
+});
+
 describe('알림 문구', () => {
-  it('알림 시각이 아니면 보내지 않음', () => { expect(messageFor(dev, [c(1, '2026-12-21')], new Date('2026-12-21T01:00:00Z'))).toBeNull(); });
   it('만료 당일', () => {
     const m = messageFor(dev, [c(1, '2026-12-21')], at9);
     expect(m.body).toContain('오늘 끝나요: 쿠폰1'); expect(m.couponId).toBe('1');

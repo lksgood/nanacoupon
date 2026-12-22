@@ -103,6 +103,10 @@ jobs:
         run: |
           echo "$SA" > "$RUNNER_TEMP/sa.json"
           GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/sa.json" npx --yes firebase-tools@14.27.0 deploy --only firestore:rules,storage --project nanacoupon --non-interactive
+      - name: 색인 배포
+        if: env.SA != ''
+        continue-on-error: true
+        run: GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/sa.json" npx --yes firebase-tools@14.27.0 deploy --only firestore:indexes --project nanacoupon --non-interactive
       - name: 알림 서버 함수 배포
         if: env.SA != ''
         continue-on-error: true

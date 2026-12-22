@@ -77,3 +77,10 @@ export function parseLooseDate(text) {
   const s = `${m[1]}-${pad(+m[2])}-${pad(+m[3])}`;
   return isValidDateStr(s) ? s : '';
 }
+
+// 이 폰 시각으로 hour시(0~23)가 서울에서는 몇 시인지. 알림 서버가 서울 시각으로 받을 폰을 찾는다.
+export function seoulHour(hour, now = new Date()) {
+  const d = new Date(now);
+  d.setHours(hour, 0, 0, 0);
+  return new Date(d.getTime() + 9 * 3600000).getUTCHours();
+}
