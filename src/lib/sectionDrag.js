@@ -30,7 +30,7 @@ export function attachSectionDrag({ onStart, onDrop }) {
   }
 
   document.addEventListener('pointerdown', (e) => {
-    const grip = e.target.closest?.('.grip');
+    const grip = e.target.closest?.('.hsec .grip');
     if (!grip || drag || e.button > 0) return;
     const el = grip.closest('.hsec');
     const root = el.parentElement;
