@@ -83,12 +83,6 @@ input[type=date]{min-height:30px;font:400 var(--fs-body) var(--font-body)}
 .cropctl{display:flex;align-items:center;gap:12px;padding:12px 20px calc(16px + var(--safe-bottom))}
 .cropctl input{flex:1}
 
-/* 휴지통 사유 뱃지 */
-.tbadge{white-space:nowrap;display:inline-flex;align-items:center;gap:4px;padding:1px 8px;border:var(--stroke-thin) solid var(--ink);border-radius:var(--r-full);font:400 var(--fs-cap) var(--font-body);color:var(--on-box)}
-.tbadge.is-used{background:var(--box-mint)}
-.tbadge.is-del{background:var(--box-pink)}
-.tbadge .ico{width:14px;height:14px}
-
 /* 상품 칸 손잡이와 터치 */
 .cropwrap{touch-action:none}
 .cropbox{touch-action:none}
@@ -388,6 +382,15 @@ body:has(.update-bar) #toast{bottom:calc(var(--tabbar-h) + 16px + 78px)}
 .list .trash-row{flex-wrap:wrap;row-gap:10px}
 .trash-row .what{flex:0 0 100%;min-width:0}
 .trash-row .trail{gap:6px}
+.trash-row .tname{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:400 var(--fs-lead) var(--font-display)}
+/* 처리한 날과 상태: 버튼(둥근 칸, 진한 테두리)과 헷갈리지 않게 칸 없이 글자 밑에 형광펜을 그은 모양으로 보여 준다 */
+.list .trash-row .tstate{--mark:var(--box-mint);margin:5px 0;color:var(--label)}
+.list .trash-row .tstate.is-del{--mark:var(--box-pink)}
+.tmark{display:inline-block;padding:0 6px 0 2px;white-space:nowrap;background:linear-gradient(transparent 52%,var(--mark) 52%,var(--mark) 94%,transparent 94%)}
+.tmark .ico{margin:-3px 6px 0 0;stroke-width:2.6}
+.list .trash-row .tline{display:flex;gap:10px}
+.tline .tlabel{flex:none;min-width:4.1em;white-space:nowrap;color:var(--label)}
+.trash-note{padding:0 var(--layout-gutter) var(--sp-12);font:400 var(--fs-sub)/1.4 var(--font-body);color:var(--label-secondary);word-break:keep-all}
 .center-screen .btn{white-space:normal}
 .barcode-box .code{white-space:nowrap}
 /* Jua는 글자가 줄 가운데보다 0.08em 위에 그려진다. 글자만 든 버튼은 그만큼 내려서 가운데 오게 한다 */

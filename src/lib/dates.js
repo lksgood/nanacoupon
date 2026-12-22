@@ -61,12 +61,16 @@ export function formatExpiry(expiry) {
   return isValidDateStr(expiry) ? `${formatDate(expiry)}까지` : '기한 없음';
 }
 
-// 휴지통: 보낸 뒤 30일이 지나면 영구 삭제 대상. 남은 일수(올림).
-export function trashDaysLeft(trashedAt, now = Date.now()) {
-  return Math.max(0, Math.ceil((trashedAt + TRASH_DAYS * DAY_MS - now) / DAY_MS));
-}
+// 휴지통: 보낸 뒤 30일이 지나면 영구 삭제 대상
 export function isTrashDue(trashedAt, now = Date.now()) {
   return now - trashedAt >= TRASH_DAYS * DAY_MS;
+}
+// 휴지통에 보여 줄 완전히 지워지는 날과 남은 날. 옆에 적는 날짜와 어긋나지 않게 남은 날은 달력으로 센다
+export function trashDueText(trashedAt, now = new Date()) {
+  if (!trashedAt || !Number.isFinite(trashedAt)) return null;
+  const due = trashedAt + TRASH_DAYS * DAY_MS;
+  const left = daysLeft(toDateStr(new Date(due)), now);
+  return { day: formatDay(due), left: left > 0 ? `${left}일 남음` : '오늘 지워져요' };
 }
 
 // 캡처 글자에서 날짜 찾기용(시제품: 바코드 번호 외 자동 입력은 안 하지만 수동 입력 보조)
