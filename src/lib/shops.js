@@ -107,13 +107,16 @@ function fuzzyHit(words, shop) {
 
 // CU와 BBQ는 짧거나 상품 이름(BBQ 버거)에도 쓰여서, 가게 이름 칸이 아니면 업체로 보이는 모양일 때만 믿는다
 const SHORT = [
-  ['CU', /(?<![A-Za-z0-9])CU(?![A-Za-z0-9])/i, /^[^가-힣A-Za-z0-9]*CU[^가-힣A-Za-z0-9]*$|(?<![A-Za-z0-9])CU[\])\s]*(?:편의점|모바일|상품권|금액권|기프트\s*카드|\d[\d,]*\s*[만천]?\s*원\s*권)/],
-  ['BBQ', /(?<![A-Za-z0-9])BBQ(?![A-Za-z0-9])/i, /^[^가-힣A-Za-z0-9]*BBQ[^가-힣A-Za-z0-9]*$|(?<![A-Za-z0-9])BBQ[\])\s]*(?:치킨(?!\s*(?:버거|피자))|상품권|금액권|기프트\s*카드|\d[\d,]*\s*[만천]?\s*원\s*권)/i],
+  ['CU', /(?<![A-Za-z0-9])CU(?![A-Za-z0-9])/i, /^[^가-힣A-Za-z0-9]*CU[^가-힣A-Za-z0-9]*$|(?<![A-Za-z0-9])CU[\])\s]*(?:편의점|모바일|상품권|금액권|기프트\s*카드|\d[\d,]*\s*[만천]?\s*원\s*(?:모바일\s*)?(?:상품권|금액권|권))/],
+  ['BBQ', /(?<![A-Za-z0-9])BBQ(?![A-Za-z0-9])/i, /^[^가-힣A-Za-z0-9]*BBQ[^가-힣A-Za-z0-9]*$|(?<![A-Za-z0-9])BBQ[\])\s]*(?:치킨(?!\s*(?:버거|피자))|상품권|금액권|기프트\s*카드|\d[\d,]*\s*[만천]?\s*원\s*(?:모바일\s*)?(?:상품권|금액권|권))/i],
 ];
+
+// 금액(20,000원, 5천원). 이마트 24,000원이 이마트24로 보이거나 '신세계 20,000원 상품권'이 끊기지 않게 뺀다
+const AMOUNT = /\d[\d,]*\s*[만천]?\s*원/g;
 
 // 한 줄에 나오는 업체 이름들. asShop은 가게 이름 자리(교환처, 가게 이름 칸)라는 뜻
 function shopsIn(line, asShop) {
-  const h = hangulOnly(line); const c = compact(line);
+  const h = hangulOnly(line); const c = compact(line.replace(AMOUNT, ' '));
   const hits = [];
   for (const shop of TABLE) {
     let hit = '';
@@ -161,10 +164,12 @@ function isVoucher(line) {
 // 백화점, 문화, 지역상품권처럼 그 자체가 상품권인 것. 쓰는 가게(이마트, 편의점)를 알아도 상품권이다
 const PURE = /(?:문화|도서|북앤라이프|온누리|지역|사랑|관광|(?:신세계|롯데|현대|갤러리아|AK플라자)(?:이마트)?)(?:상품권|금액권|기프트카드)|지역화폐/i;
 const DEPARTMENT = /백화점(?:상품권|금액권|기프트카드|\d+[만천]?원권)/;
+// 업체로는 쇼핑이지만 금액권은 상품권으로 보는 곳(2026-12-23 사용자 결정)
+const VOUCHER_SHOPS = new Set(['이마트']);
 const CULTURE = /컬[쳐처]랜드|해피머니/;
 function isPureVoucher(line) {
   if (NOT_VOUCHER.test(line)) return false;
-  const t = line.replace(/모바일|전자|디지털|통합|[^가-힣A-Za-z0-9]/g, '');
+  const t = line.replace(/\d[\d,]*\s*[만천]?\s*원(?!\s*권)|모바일|전자|디지털|통합|[^가-힣A-Za-z0-9]/g, '');
   if (PURE.test(t) || (CULTURE.test(t) && isVoucher(line))) return true;
   // '스타벅스 신세계백화점 3만원권'은 백화점 안 매장의 금액권
   const m = t.match(DEPARTMENT);
@@ -217,21 +222,24 @@ export function guessFromText(text, { issuer = '', rawIssuer = '', productName =
   const name = GUIDE.test(productName) ? '' : productName;
   const vouchers = lines.filter(isVoucher);
   // 업체가 엇갈리거나 모르는 가게면, 금액권 이름에 적힌 업체(스타벅스 3만원권)를 본다
-  const known = named.category || fromLines(vouchers).category || found.category || kindOf(issuer) || kindOf(name);
+  const shop = [named, fromLines(vouchers), found].find((s) => s.category);
+  const known = shop?.category || kindOf(issuer) || kindOf(name);
+  const pure = lines.some(isPureVoucher) || (vouchers.length && VOUCHER_SHOPS.has(shop?.name));
   return {
     issuer: named.name && !issuer.includes(named.name) ? named.name : issuer || found.name,
-    category: lines.some(isPureVoucher) ? 'giftcard' : known || (vouchers.length ? 'giftcard' : ''),
+    category: pure ? 'giftcard' : known || (vouchers.length ? 'giftcard' : ''),
   };
 }
 
 // 등록 화면에 적힌 가게 이름과 상품 이름으로 짐작한다
 export function guessFromForm({ issuer = '', productName = '' } = {}) {
   if (isPureVoucher(productName) || isPureVoucher(issuer)) return 'giftcard';
-  const shop = settle(shopsIn(issuer, true)).category || kindOf(issuer);
-  if (shop) return shop;
-  const known = (issuer.trim() && !isVoucher(productName) ? '' : fromLines([productName]).category) || kindOf(productName);
   // 두 칸에 나눠 적은 것(동네책방 / 상품권)도 이어서 본다
-  return known || ([productName, issuer, `${issuer} ${productName}`].some(isVoucher) ? 'giftcard' : '');
+  const voucher = [productName, issuer, `${issuer} ${productName}`].some(isVoucher);
+  let shop = settle(shopsIn(issuer, true));
+  if (!shop.category && !kindOf(issuer) && (!issuer.trim() || isVoucher(productName))) shop = fromLines([productName]);
+  if (voucher && VOUCHER_SHOPS.has(shop.name)) return 'giftcard';
+  return shop.category || kindOf(issuer) || kindOf(productName) || (voucher ? 'giftcard' : '');
 }
 
 // 등록 중인 쿠폰에 저절로 넣을 카테고리. seen은 사진에서 읽었을 때의 { category, issuer, productName }.
