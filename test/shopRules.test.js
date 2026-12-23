@@ -1,7 +1,7 @@
 import 'fake-indexeddb/auto';
 import { readFileSync } from 'node:fs';
 import { describe, it, expect, afterEach, beforeEach } from 'vitest';
-import { changedRules, cleanRuleEdits, deletedRules, mergeRules, readGiftRule, readNewWords, readShopRule, readWords } from '../src/lib/shopRules.js';
+import { changedRules, cleanRuleEdits, mergeRules, readGiftRule, readNewWords, readShopRule, readWords } from '../src/lib/shopRules.js';
 import { guessFromForm, useRules } from '../src/lib/shops.js';
 import { parseCoupon } from '../src/lib/ocrParse.js';
 import { ruleRowsHtml, ruleFormHtml } from '../src/lib/rulesPanel.js';
@@ -100,7 +100,6 @@ describe('기준 목록', () => {
     expect(by['shop:이마트']).toMatchObject({ state: 'base', category: 'beauty' });
 expect(gifts(edits)).toMatchObject({ 이마트: [], 홈플러스: [], 롯데마트: [], 코스트코: [], 컬쳐랜드: ['컬처랜드'], 해피머니: [], 문화상품권: ['문화'], 도서문화상품권: ['도서'], 지역화폐: ['지역', '사랑'] });
     expect(by['shop:GS25']).toBeUndefined();
-    expect(deletedRules(edits)).toEqual([{ key: 'shop:GS25', name: 'GS25' }, { key: 'kind:pizza', name: '피자 상품 낱말' }]);
     expect(by['shop:버거킹'].items).toContain('와퍼');
   });
   it('망가진 값은 버린다', () => {
@@ -224,23 +223,30 @@ describe('배포할 때 기준 담기', () => {
 });
 
 describe('화면', () => {
-  it('목록에 업체와 카테고리, 고친 표시, 지운 업체가 나온다', () => {
+  it('목록에 업체와 카테고리, 고친 표시가 나온다', () => {
     const html = ruleRowsHtml({ 'shop:CU': shop({ category: 'etc' }), 'shop:나나상회': shop(), 'shop:GS25': { deleted: true } });
     expect(html).toMatch(/data-key="shop:CU"[^]*?CU[^]*?고침/);
     expect(html).toMatch(/data-key="shop:나나상회"[^]*?추가함/);
-    expect(html).toMatch(/data-action="rule-restore" data-key="shop:GS25"/);
     expect(html).not.toMatch(/data-action="rule-edit" data-key="shop:GS25"/);
     expect(html).toMatch(/마지막 업데이트로 되돌리기/);
-    expect(ruleRowsHtml({})).not.toMatch(/되돌리기|지운 업체/);
+    expect(ruleRowsHtml({})).not.toMatch(/되돌리기/);
   });
   it('업데이트로 나간 기준과 같으면 고침 표시와 되돌리기가 없다', () => {
     const out = { 'shop:CU': shop({ category: 'etc' }), 'shop:나나상회': shop(), 'shop:GS25': { deleted: true } };
     expect(ruleRowsHtml(out, out)).not.toMatch(/고침|추가함|마지막 업데이트로 되돌리기/);
-    expect(ruleRowsHtml(out, out)).toMatch(/지운 업체/);
     expect(ruleRowsHtml({ ...out, 'shop:나나상회': shop({ category: 'meal' }) }, out)).toMatch(/나나상회[^]*?고침[^]*?마지막 업데이트로 되돌리기/);
     expect(ruleRowsHtml({}, out)).toMatch(/data-key="shop:CU"[^]*?고침[^]*?마지막 업데이트로 되돌리기/);
     expect(changedRules(out, out)).toEqual([]);
     expect(changedRules({ 'shop:CU': out['shop:CU'] }, out).sort()).toEqual(['shop:GS25', 'shop:나나상회']);
+  });
+  it('지운 것은 보이지 않고, 되돌리기만 나온다', () => {
+    const html = ruleRowsHtml({ 'gift:온누리': { deleted: true }, 'shop:GS25': { deleted: true }, 'kind:pizza': { deleted: true } });
+    expect(html).not.toMatch(/지운 |되살리기|온누리|GS25|kind:pizza/);
+    expect(html).toMatch(/마지막 업데이트로 되돌리기/);
+  });
+  it('지운 채로 업데이트가 나간 뒤 다시 추가하면 추가함', () => {
+    const html = ruleRowsHtml({ 'gift:온누리': { also: [] } }, { 'gift:온누리': { deleted: true } });
+    expect(html).toMatch(/<b>온누리<\/b> <small class="rule-mark">추가함/);
   });
   it('언제 기준으로 돌아가는지 한 줄로 적는다', () => {
     const when = 'v0.34.0 · 2026.12.23 (수) 16:50';
@@ -269,13 +275,11 @@ describe('화면', () => {
     expect(html.match(/<div class="section-header">[^<]*상품권[^<]*<\/div>/g)).toEqual(['<div class="section-header">1. 상품권</div>']);
     for (const f of [ruleFormHtml(null), ruleFormHtml(null, 'words')]) expect(f).not.toMatch(/value="giftcard"/);
   });
-  it('상품 낱말도 추가하고 지우고 되살린다', () => {
+  it('상품 낱말도 추가하고 지운다', () => {
     const edits = { 'kind:pizza': { deleted: true }, 'kind:etc': { words: ['우산'] } };
     const html = ruleRowsHtml(edits);
     expect(html).toMatch(/data-action="rule-add" data-kind="words"/);
     expect(html).toMatch(/data-key="kind:etc"[^]*?기타[^]*?추가함[^]*?우산/);
-    expect(html).toMatch(/지운 상품 낱말[^]*?data-action="rule-restore" data-key="kind:pizza"/);
-    expect(html).not.toMatch(/지운 업체/);
     expect(ruleFormHtml(null, 'words')).toMatch(/상품 낱말 추가[^]*name="category"[^]*name="words"/);
     const rules = mergeRules({});
     expect(ruleFormHtml(rules.find((r) => r.key === 'kind:cafe'))).toMatch(/data-r="del"/);
@@ -286,7 +290,6 @@ describe('화면', () => {
     const html = ruleRowsHtml(edits);
     expect(html).toMatch(/1\. 상품권[^]*data-action="rule-add" data-kind="gift"[^]*data-key="gift:이마트"[^]*2\. 업체 이름/);
     expect(html.match(/<li[^>]*data-key="gift:나나페이"[^]*?<\/li>/)[0]).toMatch(/<b>나나페이<\/b> <small class="rule-mark">추가함<\/small><span class="sub"><b>다른 표기:<\/b> 나나머니</);
-    expect(html).toMatch(/지운 상품권[^]*?data-action="rule-restore" data-key="gift:온누리"/);
     const form = ruleFormHtml(mergeRules(edits).find((r) => r.key === 'gift:컬쳐랜드'));
     expect(form).toMatch(/al-title">컬쳐랜드<[^]*name="also"[^]*컬처랜드[^]*취소[^]*지우기[^]*저장/);
     expect(form).not.toMatch(/name="(?:category|items|name)"/);

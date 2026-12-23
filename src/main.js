@@ -625,7 +625,7 @@ function openRuleEditor(key, kind) {
   const rules = mergeRules(state.rules.edits);
   const rule = key ? rules.find((r) => r.key === key) : null;
   if (key && !rule) return;
-  $overlay.innerHTML = ruleFormHtml(rule, kind, !!rule && changedRules(state.rules.edits, shippedEdits).includes(key) && (rule.state !== 'added' || !!shippedEdits[key]));
+  $overlay.innerHTML = ruleFormHtml(rule, kind, !!rule && changedRules(state.rules.edits, shippedEdits).includes(key) && (rule.state !== 'added' || !!shippedEdits[key]) && !shippedEdits[key]?.deleted);
   const form = $overlay.querySelector('form');
   form.querySelector('.al-actions').onmousedown = (e) => e.preventDefault(); // 업데이트 노트 창과 같은 까닭
   const say = (m) => { form.querySelector('[data-role=msg]').textContent = m; };
@@ -1607,7 +1607,6 @@ document.addEventListener('click', async (e) => {
     case 'rule-reload': openRules(); break;
     case 'rule-add': openRuleEditor(undefined, el.dataset.kind); break;
     case 'rule-edit': openRuleEditor(el.dataset.key); break;
-    case 'rule-restore': { const was = shippedEdits[el.dataset.key]; quickRule(el.dataset.key, was && !was.deleted ? was : null, '되살렸어요'); break; }
     case 'rule-reset':
       if (await confirmDialog({ title: '마지막 업데이트로 되돌릴까요?', message: `${SHIPPED_WHEN} 업데이트 뒤에 고치고 추가하고 지운 것이 모두 취소돼요. 취소한 것은 되살릴 수 없어요.`, ok: '되돌리기', destructive: true })) quickRule(null, shippedEdits, '마지막 업데이트로 되돌렸어요');
       break;
