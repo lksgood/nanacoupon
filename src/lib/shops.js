@@ -1,7 +1,7 @@
 // 업체와 상품 이름으로 가게와 카테고리를 짐작하는 규칙. 순수 함수라 테스트로 확인한다.
 // 확실하지 않으면 비워 둔다. 틀린 카테고리를 넣는 것보다 낫다.
 // 업체와 낱말 목록은 shopRules.js에 있고, 앱 관리자가 고친 것은 useRules로 겹친다.
-import { compact, mergeRules, needsGap } from './shopRules.js';
+import { compact, giftShops, mergeRules, needsGap } from './shopRules.js';
 
 // 한 글자만 달라도 흔한 다른 낱말이 되는 이름은 똑같을 때만 맞는다(또래오래와 오래오래)
 const EXACT_ONLY = new Set(['또래오래', '멕시카나']);
@@ -15,7 +15,7 @@ const escRe = (w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 let TABLE; let byName; let VOUCHER_SHOPS; let ITEMS; let KINDS; let PURE; let DEPARTMENT;
 export function useRules(edits) {
   const rules = mergeRules(edits);
-  const shops = rules.filter((r) => r.name);
+  const shops = [...rules.filter((r) => r.name), ...giftShops(rules)];
   byName = new Map(shops.map((r) => [r.name, r.category]));
   ITEMS = shops.flatMap((r) => r.items.map((w) => ({ name: r.name, text: compact(w) })));
   KINDS = rules.filter((r) => r.key.startsWith('kind:')).map((r) => [r.category, r.words.map(hangulOnly)]);

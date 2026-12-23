@@ -24,7 +24,7 @@ import { recognizeText } from './lib/ocr.js';
 import { parseCoupon } from './lib/ocrParse.js';
 import { ocrRunningText, ocrFailedText } from './lib/ocrNote.js';
 import { autoCategory, useRules } from './lib/shops.js';
-import { cleanRuleEdits, mergeRules, readShopRule, readWords } from './lib/shopRules.js';
+import { changedRules, cleanRuleEdits, mergeRules, readNewWords, readShopRule, readWords, ruleTitle } from './lib/shopRules.js';
 import { currentRules, keepRules } from './lib/ruleStore.js';
 import shippedRules from './shop-rules.json';
 import { ruleFormHtml, ruleRowsHtml } from './lib/rulesPanel.js';
@@ -565,11 +565,13 @@ function adminHtml() {
   return { top: backBar('앱 관리자'), body: `<div class="admin-tabs" role="tablist" aria-label="앱 관리자 탭">${ADMIN_TABS.map(([id, label]) => `<button role="tab" aria-selected="${state.adminTab === id}" data-action="admin-tab" data-tab="${id}">${label}</button>`).join('')}</div>${body}` };
 }
 // 분류 기준 탭. 옛 기준 위에 고치지 않게, 서버의 지금 기준을 받은 다음에만 고칠 수 있다
+const shippedEdits = cleanRuleEdits(shippedRules.items); // 마지막 업데이트로 나간 기준. 되돌리면 이것으로 돌아간다
+const SHIPPED_WHEN = `v${__VERSION__} · ${BUILD_LABEL}`; // 고친 기준은 앱을 만들기 바로 전에 담는다
 function rulesTabHtml() {
   const { edits, status } = state.rules;
   if (status === 'loading') return '<div class="empty"><div class="spinner" role="status" aria-label="불러오는 중"></div></div>';
   if (status === 'failed') return '<div class="empty"><div class="t-title3">기준을 불러오지 못했어요</div><div class="t-footnote">인터넷 연결을 확인하고 다시 눌러 주세요.</div><button class="btn btn-bordered" data-action="rule-reload">다시 불러오기</button></div>';
-  return ruleRowsHtml(edits);
+  return ruleRowsHtml(edits, shippedEdits, SHIPPED_WHEN);
 }
 const rulesOpen = () => state.view?.type === 'admin' && state.adminTab === 'rules';
 function applyRules(edits) {
@@ -618,12 +620,12 @@ function filterRules(q) {
   });
   document.getElementById('rule-none')?.classList.toggle('hidden', any);
 }
-// 기준 하나 고치기. key가 없으면 업체 추가
-function openRuleEditor(key) {
+// 기준 하나 고치기. key가 없으면 추가이고, kind가 'words'면 상품 낱말, 아니면 업체
+function openRuleEditor(key, kind) {
   const rules = mergeRules(state.rules.edits);
   const rule = key ? rules.find((r) => r.key === key) : null;
   if (key && !rule) return;
-  $overlay.innerHTML = ruleFormHtml(rule);
+  $overlay.innerHTML = ruleFormHtml(rule, kind, !!rule && changedRules(state.rules.edits, shippedEdits).includes(key) && (rule.state !== 'added' || !!shippedEdits[key]));
   const form = $overlay.querySelector('form');
   form.querySelector('.al-actions').onmousedown = (e) => e.preventDefault(); // 업데이트 노트 창과 같은 까닭
   const say = (m) => { form.querySelector('[data-role=msg]').textContent = m; };
@@ -646,19 +648,19 @@ function openRuleEditor(key) {
     e.preventDefault();
     if (busy) return;
     const f = Object.fromEntries(new FormData(form));
-    const r = !rule || rule.name ? readShopRule({ name: rule?.name, ...f }, { rules, key }) : readWords(f.words, { rules, key });
+    const r = !rule && kind === 'words' ? readNewWords(f, { rules }) : !rule || rule.name ? readShopRule({ name: rule?.name, ...f }, { rules, key }) : readWords(f.words, { rules, key });
     if (r.error) { say(r.error); return; }
     // 바꾼 것이 없으면 저장하지 않는다. 저장하면 앱을 업데이트해도 이 기준은 옛것으로 남는다
     if (rule && Object.entries(r.item).every(([k, v]) => JSON.stringify(v) === JSON.stringify(rule[k]))) { closeOverlay(); return; }
-    send(key || r.key, r.item, rule ? '기준을 고쳤어요' : `${f.name.trim()} 업체를 추가했어요`);
+    send(key || r.key, r.item, rule ? '기준을 고쳤어요' : kind === 'words' ? '상품 낱말을 추가했어요' : `${f.name.trim()} 업체를 추가했어요`);
   };
   $overlay.onclick = (e) => {
     const b = e.target.closest('[data-r]');
     if (!b || busy) return;
     if (b.dataset.r === '0') { closeOverlay(); return; }
-    if (b.dataset.r === 'undo') { send(key, null, '처음 기준으로 되돌렸어요'); return; }
+    if (b.dataset.r === 'undo') { send(key, shippedEdits[key] || null, '마지막 업데이트로 되돌렸어요'); return; }
     if (!b.dataset.sure) { b.dataset.sure = '1'; b.textContent = '정말 지우기'; return; }
-    send(key, rule.state === 'added' ? null : { deleted: true }, `${rule.name} 업체를 지웠어요`);
+    send(key, rule.state === 'added' ? null : { deleted: true }, `${ruleTitle(rule)}${rule.name ? ' 업체를' : '을'} 지웠어요`);
   };
 }
 async function quickRule(key, item, done) {
@@ -1601,11 +1603,11 @@ document.addEventListener('click', async (e) => {
     case 'admin': state.view = { type: 'admin' }; render(); scrollTop(); break;
     case 'admin-tab': state.adminTab = el.dataset.tab; if (rulesOpen()) openRules(); else render(); scrollTop(); break;
     case 'rule-reload': openRules(); break;
-    case 'rule-add': openRuleEditor(); break;
+    case 'rule-add': openRuleEditor(undefined, el.dataset.kind); break;
     case 'rule-edit': openRuleEditor(el.dataset.key); break;
-    case 'rule-restore': quickRule(el.dataset.key, null, '업체를 되살렸어요'); break;
+    case 'rule-restore': { const was = shippedEdits[el.dataset.key]; quickRule(el.dataset.key, was && !was.deleted ? was : null, '되살렸어요'); break; }
     case 'rule-reset':
-      if (await confirmDialog({ title: '처음 기준으로 되돌릴까요?', message: '고치고 추가하고 지운 기준이 모두 사라져요. 되돌릴 수 없어요.', ok: '되돌리기', destructive: true })) quickRule(null, null, '처음 기준으로 되돌렸어요');
+      if (await confirmDialog({ title: '마지막 업데이트로 되돌릴까요?', message: `${SHIPPED_WHEN} 업데이트 뒤에 고치고 추가하고 지운 것이 모두 취소돼요. 취소한 것은 되살릴 수 없어요.`, ok: '되돌리기', destructive: true })) quickRule(null, shippedEdits, '마지막 업데이트로 되돌렸어요');
       break;
     case 'clear-q': { const qi = document.getElementById('q'); if (qi) { qi.value = ''; qi.focus(); } applyQuery(''); break; }
     case 'show-all': state.showAll = true; render(); break;
