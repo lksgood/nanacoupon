@@ -1,6 +1,6 @@
 // 앱 관리자 화면의 '분류 기준' 탭. 글자만 만들고, 누르는 일은 main.js가 맡는다.
 import { CATEGORIES, categoryOf } from './categories.js';
-import { changedRules, deletedRules, mergeRules, ruleTitle } from './shopRules.js';
+import { changedRules, mergeRules, ruleTitle } from './shopRules.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 // body와 lines는 이미 안전하게 바꾼 글
@@ -13,13 +13,9 @@ const row = (r, body, lines, mark) => `<li class="row clickable" role="button" d
 // shipped는 마지막 업데이트로 나간 기준. 그 뒤에 고친 것만 표시하고 되돌린다. when은 그 업데이트의 버전과 날짜
 export function ruleRowsHtml(edits, shipped = {}, when = '') {
   const changed = new Set(changedRules(edits, shipped));
-  const rowOf = (r, body, lines = []) => row(r, body, lines, !changed.has(r.key) ? '' : r.state === 'added' && !shipped[r.key] ? '추가함' : '고침');
+  const rowOf = (r, body, lines = []) => row(r, body, lines, !changed.has(r.key) ? '' : shipped[r.key]?.deleted || (r.state === 'added' && !shipped[r.key]) ? '추가함' : '고침');
   const rules = mergeRules(edits);
   const gifts = rules.filter((r) => r.gift);
-  const gone = (kind, title) => {
-    const rows = deletedRules(edits).filter((r) => r.key.startsWith(kind));
-    return rows.length ? `<div class="section-header">${title}</div><ul class="list is-inset">${rows.map((r) => `<li class="row"><span class="rule-text">${esc(r.name)}</span><button class="btn btn-bordered btn-sm" data-action="rule-restore" data-key="${esc(r.key)}" aria-label="${esc(r.name)} 되살리기">되살리기</button></li>`).join('')}</ul>` : '';
-  };
   const kinds = CHOICES.map((c) => rules.find((r) => r.key === `kind:${c.key}`)).filter(Boolean);
   const shopLines = (r) => [r.also.length && `${bold('다른 표기:')} ${list(r.also)}`, r.items?.length && `${bold('상품:')} ${list(r.items)}`].filter(Boolean);
   const shops = CHOICES.map((c) => {
@@ -31,16 +27,13 @@ export function ruleRowsHtml(edits, shipped = {}, when = '') {
     <div class="pad rule-tools"><button class="btn btn-bordered btn-block" data-action="rule-add" data-kind="gift">상품권 추가</button></div>
     ${gifts.length ? `<ul class="list is-inset">${gifts.map((r) => rowOf(r, bold(r.gift), shopLines(r))).join('')}</ul>` : ''}
     <div class="section-footer">여기 있는 이름의 상품권과 금액권은 모두 상품권이에요. 2번에 같은 이름이 있어도 1번이 먼저예요.<br>여기에 없는 업체는 상품권도 2번의 카테고리로 들어가요. 예: CU 상품권은 편의점</div>
-    ${gone('gift:', '지운 상품권')}
     <div class="section-header">2. 업체 이름</div>
     <div class="pad rule-tools"><label class="searchbar"><input id="rule-q" type="search" placeholder="업체 찾기" aria-label="업체 찾기" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"></label><button class="btn btn-bordered btn-block" data-action="rule-add">업체 추가</button></div>
     ${shops}<div class="section-footer hidden" id="rule-none">찾는 업체가 없어요. 업체 추가로 넣어 주세요.</div>
-    ${gone('shop:', '지운 업체')}
     <div class="section-header">3. 상품 낱말</div>
     <div class="pad rule-tools"><button class="btn btn-bordered btn-block" data-action="rule-add" data-kind="words">상품 낱말 추가</button></div>
     ${kinds.length ? `<ul class="list is-inset">${kinds.map((r) => rowOf(r, bold(categoryOf(r.category).label), [list(r.words)])).join('')}</ul>` : ''}
     <div class="section-footer">업체를 모를 때 상품 이름에 이 낱말이 있으면 그 카테고리예요.</div>
-    ${gone('kind:', '지운 상품 낱말')}
     <div class="section-header">4. 그래도 모르면</div><div class="section-footer">3만원권이나 상품권이라고 적혀 있으면 상품권, 아니면 비워 둬요.</div>
     ${changed.size ? `<div class="pad"><button class="btn btn-bordered btn-destructive btn-block" data-action="rule-reset">마지막 업데이트로 되돌리기</button></div>
     <div class="section-footer">되돌리면 ${esc(when)} 업데이트에 담긴 기준으로 돌아가요.</div>` : `<div class="section-footer">지금 기준은 ${esc(when)} 업데이트에 담긴 그대로예요.</div>`}

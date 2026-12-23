@@ -156,7 +156,6 @@ export function mergeRules(edits) {
 export const changedRules = (edits, shipped) => [...new Set([...Object.keys(edits), ...Object.keys(shipped)])].filter((k) => JSON.stringify(edits[k]) !== JSON.stringify(shipped[k]));
 // 화면에 부르는 이름
 export const ruleTitle = (r) => (r.key.startsWith('kind:') ? `${categoryOf(r.key.slice(5)).label} 상품 낱말` : r.key.slice(5));
-export const deletedRules = (edits) => Object.keys(edits).filter((k) => edits[k].deleted).map((key) => ({ key, name: ruleTitle({ key }) }));
 
 const split = (text) => [...new Map(String(text || '').split(/[\n,]/).map((w) => w.trim()).filter(Boolean).map((w) => [compact(w) || w, w])).values()];
 function wordError(list) {
