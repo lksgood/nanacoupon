@@ -145,7 +145,8 @@ export function saveNoteEdit(version, item) {
 // ---- 앱 관리자가 고친 분류 기준(shopRules.js) ----
 const shopRulesDoc = () => doc(fs, 'shopRules', 'edits');
 export async function fetchShopRules() {
-  return (await getDocFromServer(shopRulesDoc())).data()?.items ?? {};
+  const d = (await getDocFromServer(shopRulesDoc())).data();
+  return { items: d?.items ?? {}, updatedAt: d?.updatedAt?.toMillis() ?? 0 };
 }
 // 기준 하나만 바꾸고(item이 null이면 처음 기준으로), 저장된 뒤의 전체를 돌려준다. key가 null이면 모두 처음으로
 export function saveShopRule(key, item) {

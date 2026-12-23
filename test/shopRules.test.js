@@ -1,12 +1,13 @@
 import 'fake-indexeddb/auto';
 import { readFileSync } from 'node:fs';
-import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
+import { describe, it, expect, afterEach, beforeEach } from 'vitest';
 import { cleanRuleEdits, deletedRules, mergeRules, readShopRule, readWords } from '../src/lib/shopRules.js';
 import { guessFromForm, useRules } from '../src/lib/shops.js';
 import { parseCoupon } from '../src/lib/ocrParse.js';
 import { ruleRowsHtml, ruleFormHtml } from '../src/lib/rulesPanel.js';
-import { refreshRules, savedRules, keepRules } from '../src/lib/ruleStore.js';
-import { clearLocalData } from '../src/lib/db.js';
+import { currentRules, keepRules } from '../src/lib/ruleStore.js';
+import { readShopRules } from '../scripts/fetch-shop-rules.mjs';
+import { clearLocalData, setSetting } from '../src/lib/db.js';
 
 const shop = (o) => ({ category: 'cafe', also: [], items: [], voucher: false, ...o });
 const text = (t) => { const { issuer, category } = parseCoupon(t); return { issuer, category }; };
@@ -101,30 +102,52 @@ describe('적은 것 확인', () => {
   });
 });
 
-describe('기준 받기', () => {
+describe('이 폰이 쓸 기준', () => {
   beforeEach(clearLocalData);
-  const items = { 'shop:나나상회': shop() };
-  it('앱 버전마다 한 번만 서버를 읽고, 관리 화면에서는 바로 읽는다', async () => {
-    const ask = vi.fn(async () => items);
-    expect(await refreshRules(ask, { version: '1.0.0' })).toEqual(items);
-    expect(await refreshRules(ask, { version: '1.0.0' })).toEqual(items);
-    expect(ask).toHaveBeenCalledTimes(1);
-    await refreshRules(ask, { version: '1.0.1' });
-    await refreshRules(ask, { version: '1.0.1' });
-    expect(ask).toHaveBeenCalledTimes(2);
-    await refreshRules(ask, { version: '1.0.1', force: true });
-    expect(ask).toHaveBeenCalledTimes(3);
+  const mine = { 'shop:나나상회': shop() };
+  const shipped = { updatedAt: 1000, items: { 'shop:CU': shop({ category: 'giftcard' }) } };
+  it('폰에 남은 것이 없으면 앱에 넣어 온 기준', async () => expect(await currentRules(shipped)).toEqual(shipped.items));
+  it('관리자가 앱이 나온 뒤에 고친 것은 폰의 기준이 이긴다', async () => {
+    await keepRules(mine, 2000);
+    expect(await currentRules(shipped)).toEqual(mine);
   });
-  it('못 받으면 폰에 남은 것을 쓰고 다음에 다시 받는다', async () => {
-    const fail = vi.fn(async () => { throw new Error('offline'); });
-    expect(await refreshRules(fail, { version: '1.0.0' })).toEqual({});
-    await keepRules(items, '1.0.0');
-    expect(await refreshRules(fail, { version: '1.0.1' })).toEqual(items);
-    expect(await savedRules()).toEqual(items);
-    expect(await refreshRules(async () => ({}), { version: '1.0.1' })).toEqual({});
+  it('더 나중 기준을 담은 앱으로 업데이트하면 앱의 기준이 이긴다', async () => {
+    await keepRules(mine, 999);
+    expect(await currentRules(shipped)).toEqual(shipped.items);
+    await setSetting('shopRules', { items: mine, version: '0.33.0' }); // v0.33.0이 남긴 모양
+    expect(await currentRules(shipped)).toEqual(shipped.items);
   });
-  it('관리 화면에서 못 받으면 오류를 알린다', async () => {
-    await expect(refreshRules(async () => { throw new Error('offline'); }, { version: '1.0.0', force: true })).rejects.toThrow('offline');
+  it('기준 파일이 비었거나 깨졌으면 처음 기준', async () => {
+    expect(await currentRules({ updatedAt: 0, items: {} })).toEqual({});
+    expect(await currentRules({})).toEqual({});
+  });
+});
+
+describe('배포할 때 기준 담기', () => {
+  const answer = (status, body) => async () => ({ ok: status === 200, status, json: async () => body });
+  const doc = { updateTime: 'x', fields: { updatedAt: { timestampValue: '2026-12-23T02:00:00.123456Z' }, items: { mapValue: { fields: {
+    'shop:CU': { mapValue: { fields: { category: { stringValue: 'giftcard' }, voucher: { booleanValue: true }, also: { arrayValue: { values: [{ stringValue: '씨유' }] } }, items: { arrayValue: {} } } } },
+    'shop:GS25': { mapValue: { fields: { deleted: { booleanValue: true } } } },
+    엉뚱: { stringValue: 'x' },
+  } } } } };
+  it('서버 문서를 앱이 쓰는 모양으로 바꾼다', async () => {
+    expect(await readShopRules('t', answer(200, doc))).toEqual({ updatedAt: Date.parse('2026-12-23T02:00:00.123Z'), items: {
+      'shop:CU': { category: 'giftcard', also: ['씨유'], items: [], voucher: true }, 'shop:GS25': { deleted: true },
+    } });
+  });
+  it('고친 것이 없으면 비어 있고, 못 읽으면 배포를 멈춘다', async () => {
+    expect(await readShopRules('t', answer(404))).toEqual({ updatedAt: 0, items: {} });
+    await expect(readShopRules('t', answer(403))).rejects.toThrow('403');
+  });
+  it('저장소에 있는 파일은 비어 있고, 배포는 빌드보다 먼저 기준을 받는다', () => {
+    expect(JSON.parse(readFileSync('src/shop-rules.json', 'utf8'))).toEqual({ updatedAt: 0, items: {} });
+    const hosting = readFileSync('.github/workflows/deploy.yml', 'utf8').split('  hosting:')[1];
+    expect(hosting.indexOf('scripts/fetch-shop-rules.mjs')).toBeGreaterThan(0);
+    expect(hosting.indexOf('scripts/fetch-shop-rules.mjs')).toBeLessThan(hosting.indexOf('npm run build'));
+  });
+  it('쿠폰을 넣을 때는 서버에서 기준을 읽지 않는다', () => {
+    const main = readFileSync('src/main.js', 'utf8');
+    expect(main.match(/fetchShopRules/g)).toHaveLength(1); // 앱 관리자의 분류 기준 탭에서만
   });
 });
 

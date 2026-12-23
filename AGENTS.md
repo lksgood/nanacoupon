@@ -40,7 +40,7 @@ GPT·Codex·Claude와 사람이 작업 전에 읽는 공통 안내예요. 문서
 - `admin/check`: 만들지 않는 문서. 읽기가 허락되면 관리자라는 뜻
 - `admin/usage`(지금 사용량), `admin/usageHistory`(지난 기록이 있는 날짜), `admin/usage/history/{날짜}`(그날 끝 값, 400일 보관), `admin/billing`(청구 금액, 13달): 서버 함수만 쓰고 관리자만 읽음. 날짜는 미국 서부 기준
 - `releaseNotes/edits`: 앱 관리자가 앱에서 고친 업데이트 노트(`items`에 버전별로). 허용된 계정이 읽고 관리자만 써요
-- `shopRules/edits`: 앱 관리자가 앱에서 고친 분류 기준(`items`에 기준별로, `src/lib/shopRules.js`). 허용된 계정이 읽고 관리자만 써요. 앱은 버전이 바뀐 뒤 한 번만 읽으니, 고친 기준을 모든 폰에 보내려면 버전을 올려 배포해요
+- `shopRules/edits`: 앱 관리자가 앱에서 고친 분류 기준(`items`에 기준별로, `src/lib/shopRules.js`). 허용된 계정이 읽고 관리자만 써요. 배포할 때 `scripts/fetch-shop-rules.mjs`가 읽어 앱 파일 `src/shop-rules.json`에 담아요(저장소의 파일은 늘 비워 둬요). 고친 기준을 모든 폰에 보내려면 버전을 올려 배포해요
 - `users/{uid}/coupons/{couponId}`: 쿠폰 정보. 마지막 변경(`updatedAt`)이 이기는 방식. `syncedAt`은 서버가 받은 시각이고, 평소에는 올리기만 하고, 읽을 때는 이 값으로 바뀐 것만 찾아요(`src/lib/syncRunner.js`). 쿠폰 문서를 쓰는 코드는 `syncedAt`을 꼭 서버 시각으로 같이 써요
 - `users/{uid}/meta/tidy`: 이 시각(`removedUpTo`)까지의 삭제 기록은 서버에서 정리했다는 표시(`src/lib/tombstones.js`)
 - `users/{uid}/meta/bundle`: 쿠폰 정보 전체를 압축한 백업 묶음(`src/lib/bundle.js`). 30일 점검 때 새로 만들어요. 삭제 기록을 지우는 코드는 묶음을 먼저 새로 만들어야 해요

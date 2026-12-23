@@ -1,5 +1,5 @@
 // 분류 기준: 업체와 낱말의 목록. 앱에 든 기본 기준 위에 앱 관리자가 앱에서 고친 것을 겹친다.
-// 서버에는 고친 것만 문서 하나(shopRules/edits)에 모아 둔다. 그래서 고치지 않은 기준은 앱을 업데이트하면 같이 바뀐다.
+// 서버에는 고친 것만 문서 하나(shopRules/edits)에 모아 둔다. 배포할 때 앱 파일로 담는다(ruleStore.js). 고치지 않은 기준은 앱을 업데이트하면 같이 바뀐다.
 // 기준을 실제로 쓰는 곳은 shops.js(useRules).
 import { categoryOf } from './categories.js';
 

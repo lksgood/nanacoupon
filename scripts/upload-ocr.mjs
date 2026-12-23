@@ -1,21 +1,10 @@
 // 배포할 때 앱보다 먼저 글자 읽기 파일의 예비를 사진 저장소에 올린다. 같은 내용이 이미 있으면 건너뛴다.
 // GOOGLE_APPLICATION_CREDENTIALS(서비스 계정 키 파일)가 필요하다. 쿠폰 사진(users/)은 건드리지 않는다.
-import { createSign } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { accessToken } from './google-token.mjs';
 import { ocrEntries } from './ocr-files.mjs';
 
 const BUCKET = 'nanacoupon.firebasestorage.app';
 const API = 'https://storage.googleapis.com';
-
-async function accessToken(key) {
-  const b64 = (o) => Buffer.from(JSON.stringify(o)).toString('base64url');
-  const now = Math.floor(Date.now() / 1000);
-  const unsigned = `${b64({ alg: 'RS256', typ: 'JWT' })}.${b64({ iss: key.client_email, scope: 'https://www.googleapis.com/auth/devstorage.read_write', aud: key.token_uri, iat: now, exp: now + 600 })}`;
-  const assertion = `${unsigned}.${createSign('RSA-SHA256').update(unsigned).sign(key.private_key, 'base64url')}`;
-  const res = await fetch(key.token_uri, { method: 'POST', body: new URLSearchParams({ grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer', assertion }) });
-  if (!res.ok) throw new Error(`로그인 실패 ${res.status}`);
-  return (await res.json()).access_token;
-}
 
 /** 없는 파일만 올린다. 올린 경로를 돌려준다 */
 export async function uploadMissing(entries, token, get = fetch) {
@@ -39,8 +28,7 @@ export async function uploadMissing(entries, token, get = fetch) {
 }
 
 if (import.meta.main ?? process.argv[1]?.endsWith('upload-ocr.mjs')) {
-  const key = JSON.parse(readFileSync(process.env.GOOGLE_APPLICATION_CREDENTIALS, 'utf8'));
   const entries = ocrEntries();
-  const up = await uploadMissing(entries, await accessToken(key));
+  const up = await uploadMissing(entries, await accessToken('devstorage.read_write'));
   console.log(`글자 읽기 파일 ${entries.length}개 중 ${up.length}개를 새로 올렸어요`, up);
 }
