@@ -24,7 +24,7 @@ import { recognizeText } from './lib/ocr.js';
 import { parseCoupon } from './lib/ocrParse.js';
 import { ocrRunningText, ocrFailedText } from './lib/ocrNote.js';
 import { autoCategory, useRules } from './lib/shops.js';
-import { changedRules, cleanRuleEdits, mergeRules, readNewWords, readShopRule, readWords, ruleTitle } from './lib/shopRules.js';
+import { changedRules, cleanRuleEdits, mergeRules, readGiftRule, readNewWords, readShopRule, readWords, ruleTitle } from './lib/shopRules.js';
 import { currentRules, keepRules } from './lib/ruleStore.js';
 import shippedRules from './shop-rules.json';
 import { ruleFormHtml, ruleRowsHtml } from './lib/rulesPanel.js';
@@ -620,7 +620,7 @@ function filterRules(q) {
   });
   document.getElementById('rule-none')?.classList.toggle('hidden', any);
 }
-// 기준 하나 고치기. key가 없으면 추가이고, kind가 'words'면 상품 낱말, 아니면 업체
+// 기준 하나 고치기. key가 없으면 추가이고, kind가 'gift'면 상품권, 'words'면 상품 낱말, 아니면 업체
 function openRuleEditor(key, kind) {
   const rules = mergeRules(state.rules.edits);
   const rule = key ? rules.find((r) => r.key === key) : null;
@@ -648,11 +648,13 @@ function openRuleEditor(key, kind) {
     e.preventDefault();
     if (busy) return;
     const f = Object.fromEntries(new FormData(form));
-    const r = !rule && kind === 'words' ? readNewWords(f, { rules }) : !rule || rule.name ? readShopRule({ name: rule?.name, ...f }, { rules, key }) : readWords(f.words, { rules, key });
+    const r = rule?.gift || (!rule && kind === 'gift') ? readGiftRule({ name: rule?.gift, ...f }, { rules, key })
+      : rule?.name || (!rule && !kind) ? readShopRule({ name: rule?.name, ...f }, { rules, key })
+        : rule ? readWords(f.words, { rules, key }) : readNewWords(f, { rules });
     if (r.error) { say(r.error); return; }
     // 바꾼 것이 없으면 저장하지 않는다. 저장하면 앱을 업데이트해도 이 기준은 옛것으로 남는다
     if (rule && Object.entries(r.item).every(([k, v]) => JSON.stringify(v) === JSON.stringify(rule[k]))) { closeOverlay(); return; }
-    send(key || r.key, r.item, rule ? '기준을 고쳤어요' : kind === 'words' ? '상품 낱말을 추가했어요' : `${f.name.trim()} 업체를 추가했어요`);
+    send(key || r.key, r.item, rule ? '기준을 고쳤어요' : kind ? `${kind === 'gift' ? '상품권' : '상품 낱말'}을 추가했어요` : `${f.name.trim()} 업체를 추가했어요`);
   };
   $overlay.onclick = (e) => {
     const b = e.target.closest('[data-r]');
@@ -660,7 +662,7 @@ function openRuleEditor(key, kind) {
     if (b.dataset.r === '0') { closeOverlay(); return; }
     if (b.dataset.r === 'undo') { send(key, shippedEdits[key] || null, '마지막 업데이트로 되돌렸어요'); return; }
     if (!b.dataset.sure) { b.dataset.sure = '1'; b.textContent = '정말 지우기'; return; }
-    send(key, rule.state === 'added' ? null : { deleted: true }, `${ruleTitle(rule)}${rule.name ? ' 업체를' : '을'} 지웠어요`);
+    send(key, rule.state === 'added' ? null : { deleted: true }, rule.gift ? '상품권을 지웠어요' : `${ruleTitle(rule)}${rule.name ? ' 업체를' : '을'} 지웠어요`);
   };
 }
 async function quickRule(key, item, done) {
