@@ -43,11 +43,9 @@ const ITEMS = {
   스타벅스: ['프라푸치노'], 배스킨라빈스: ['엄마는외계인', '싱글레귤러', '더블주니어'],
 };
 
-// 업체로는 쇼핑이지만 금액권은 상품권으로 보는 곳(2026-12-23 사용자 결정)
-const VOUCHER_SHOPS = ['이마트', '홈플러스', '롯데마트', '코스트코'];
-
-// 뒤에 상품권이나 금액권이 붙으면 쓰는 가게를 알아도 항상 상품권인 이름
-const PURE = ['백화점', '신세계', '신세계이마트', '롯데', '현대', '갤러리아', 'AK플라자', '문화', '도서', '북앤라이프', '온누리', '지역', '사랑', '관광', '지역화폐'];
+// 상품권이나 금액권이면 상품권으로 넣을 이름. 쓰는 가게를 알아도 상품권이다.
+// 이마트처럼 업체 목록에도 있으면, 상품권만 상품권이고 다른 쿠폰은 업체의 카테고리를 따른다(2026-12-23 사용자 결정)
+const PURE = ['백화점', '신세계', '신세계이마트', '이마트', '홈플러스', '롯데마트', '코스트코', '롯데', '현대', '갤러리아', 'AK플라자', '문화', '도서', '북앤라이프', '온누리', '지역', '사랑', '관광', '지역화폐'];
 
 // 상품 종류. 우리말은 뒤에 오는 낱말이 본체라서(치킨버거는 버거) 가장 뒤에서 끝나는 것을 고른다
 const KINDS = [
@@ -69,7 +67,7 @@ export const SHOP_LIST = SHOPS.map(([name, category]) => ({ name, category }));
 const base = new Map([
   ['pure', { key: 'pure', words: PURE }],
   ...SHOPS.map(([name, category, also = [], alone = []]) => [`shop:${name}`, {
-    key: `shop:${name}`, name, category, also: [...new Set([...also, ...alone])].filter((w) => w !== name), items: ITEMS[name] || [], voucher: VOUCHER_SHOPS.includes(name),
+    key: `shop:${name}`, name, category, also: [...new Set([...also, ...alone])].filter((w) => w !== name), items: ITEMS[name] || [],
   }]),
   ...KINDS.map(([category, words]) => [`kind:${category}`, { key: `kind:${category}`, category, words }]),
 ]);
@@ -93,7 +91,7 @@ export function cleanRuleEdits(items) {
     } else if (it.deleted === true) {
       if (base.has(key)) out[key] = { deleted: true };
     } else if (goodWord(key.slice(5)) && categoryOf(it.category)) {
-      out[key] = { category: it.category, also: words(it.also), items: words(it.items), voucher: it.voucher === true };
+      out[key] = { category: it.category, also: words(it.also), items: words(it.items) };
     }
   }
   return out;
@@ -132,7 +130,7 @@ export function readShopRule(form, { rules, key }) {
     const taken = [r.name, ...r.also].find((w) => mine.includes(compact(w)));
     if (taken) return { error: `${r.name} 업체에 이미 있는 이름이에요: ${taken}` };
   }
-  return { key: key || `shop:${name}`, item: { category: form.category, also, items, voucher: !!form.voucher } };
+  return { key: key || `shop:${name}`, item: { category: form.category, also, items } };
 }
 
 // 낱말 창에 적은 것. { item } 또는 { error }
