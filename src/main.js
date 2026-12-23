@@ -40,6 +40,7 @@ import { syncNow, needsSync, pendingCount, lastSyncAt } from './lib/syncRunner.j
 import { tidyServer } from './lib/tombstones.js';
 import { fetchPhoto, movePhotos, stopMovingPhotos, forgetStorageProblem, photoCounts, storageProblem, problemText } from './lib/photoStore.js';
 import { liftField, lockPage, scrollToTop } from './lib/appShell.js';
+import { storageText } from './lib/storageText.js';
 import { suggestProductRegion, findParts, partAt, squareAround } from './lib/product.js';
 import { guardScroll } from './lib/scrollGuard.js';
 
@@ -378,7 +379,10 @@ async function setThreshold(n) {
   state.settings.threshold = n;
   await setSetting('threshold', n); await syncPushSettings(); render();
 }
-const closeOverlay = () => { $overlay.innerHTML = ''; $overlay.onclick = null; };
+const closeOverlay = () => {
+  if ($overlay.contains(document.activeElement)) document.activeElement.blur(); // 적던 칸을 먼저 떠나야 '적는 중' 표시가 남지 않는다
+  $overlay.innerHTML = ''; $overlay.onclick = null;
+};
 
 function couponMeta(c) {
   const d = daysLeft(c.expiryDate);
@@ -568,7 +572,7 @@ function settingsHtml() {
          ${photoRow()}
          <li class="row clickable" data-action="sync"><span>지금 동기화</span><span class="trail">${ico('chevron-right', 'ico--sm')}</span></li>`
       : `<li class="row clickable" data-action="login"><span>구글로 로그인</span><span class="trail">${ico('chevron-right', 'ico--sm')}</span></li>`;
-  const used = state.usage ? `${(state.usage.usage / 1048576).toFixed(1)}MB / ${(state.usage.quota / 1048576).toFixed(0)}MB` : '확인 중';
+  const used = storageText(state.usage);
   return `<div class="navbar is-large"><span class="nb-title">설정</span></div>
     <ul class="list is-inset"><li class="row clickable" data-action="notes"><span>버전과 업데이트 노트<span class="sub">빌드 ${esc(BUILD_LABEL)}</span></span><span class="trail">v${esc(__VERSION__)} ${ico('chevron-right', 'ico--sm')}</span></li></ul>
     <div class="section-header">계정</div><ul class="list is-inset">${account}</ul>
@@ -584,7 +588,7 @@ function settingsHtml() {
     <div class="section-footer">화면을 가리는 잠금이에요. 폰에 저장된 이미지 파일 자체를 암호화하지는 않아요. PIN을 잊으면 앱을 지우고 다시 로그인해야 해요.</div>
     <div class="section-header">저장 공간</div><ul class="list is-inset">
       <li class="row"><span>앱 데이터 보호<span class="sub">${state.persisted === true ? '켜짐 (브라우저가 함부로 지우지 않아요)' : state.persisted === false ? '꺼짐 (공간이 부족하면 지워질 수 있어요)' : '확인 중'}</span></span></li>
-      <li class="row"><span>사용량</span><span class="trail">${used}</span></li>
+      <li class="row"><span>사용량<span class="sub">이 앱이 쓰는 양 / 쓸 수 있는 한도</span></span><span class="trail">${used}</span></li>
       <li class="row"><span>홈 화면 앱으로 실행 중</span><span class="trail">${standalone ? '예' : '아니요'}</span></li></ul>
     <div class="section-footer">앱 아이콘을 지우면 이 폰의 쿠폰도 사라져요. 로그인해 두면 같은 구글 계정으로 다시 불러올 수 있어요.</div>
     <div class="section-header">정보</div><ul class="list is-inset"><li class="row is-link"><a href="./privacy.html"><span>개인정보 처리방침</span><span class="trail">${ico('chevron-right', 'ico--sm')}</span></a></li></ul>
@@ -626,7 +630,7 @@ function openNoteEditor(version) {
   const heading = isNew ? '새 버전 추가' : `v${version} 수정`;
   const now = new Date();
   const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
-  $overlay.innerHTML = `<div class="overlay-scrim top is-tall"><form class="alert is-wide noteform" role="dialog" aria-modal="true" aria-label="${esc(heading)}" novalidate>
+  $overlay.innerHTML = `<div class="overlay-scrim center note-scrim"><form class="alert is-wide noteform" role="dialog" aria-modal="true" aria-label="${esc(heading)}" novalidate>
     <div class="al-body"><div class="al-title">${esc(heading)}</div>
     ${isNew ? `<div class="field"><span class="lbl">버전</span><label class="textfield"><input name="version" inputmode="decimal" autocomplete="off" maxlength="11" value="${esc(nextVersion(notes[0]?.version))}" aria-label="버전"></label></div>` : ''}
     <div class="field"><span class="lbl">날짜</span><label class="textfield"><input name="date" type="date" value="${esc(old?.date || today)}" aria-label="날짜"></label></div>
@@ -635,6 +639,8 @@ function openNoteEditor(version) {
     <div class="al-msg is-error" data-role="msg" role="alert"></div></div>
     <div class="al-actions"><button type="button" data-r="0">취소</button>${isNew ? '' : '<button type="button" class="is-destructive" data-r="del">지우기</button>'}<button type="submit">저장</button></div></form></div>`;
   const form = $overlay.querySelector('form');
+  // 아래 버튼을 눌러도 적던 칸을 떠나지 않게 한다. 떠나면 창이 가운데로 내려가서 누른 것이 빗나갈 수 있다
+  form.querySelector('.al-actions').onmousedown = (e) => e.preventDefault();
   const say = (m) => { form.querySelector('[data-role=msg]').textContent = m; };
   let busy = false;
   async function send(v, item, done) {

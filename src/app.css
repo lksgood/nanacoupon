@@ -380,6 +380,9 @@ body:has(.update-bar) #toast{bottom:calc(var(--tabbar-h) + 16px + 78px)}
 .usage-bad{background:#FDECEE;color:var(--bad)}
 #usage-panel .billing-calc{margin:4px 0}
 /* 업데이트 노트 고치기(앱 관리자) */
+.overlay-scrim.note-scrim{padding:var(--safe-top) 0 var(--safe-bottom)}
+/* 평소에는 가운데, 글자를 적는 동안에만 위로 올려서 버튼이 키보드에 가리지 않게 한다 */
+.typing .overlay-scrim.note-scrim{align-items:flex-start;padding-top:calc(var(--safe-top) + 12px)}
 .noteform .field{text-align:left;margin-top:var(--sp-8)}
 .noteform .texteditor textarea{display:block;min-height:0;resize:none}
 .noteform .al-msg:empty{display:none}
