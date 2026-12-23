@@ -45,7 +45,16 @@ const ITEMS = {
 
 // 상품권이나 금액권이면 상품권으로 넣을 이름. 쓰는 가게를 알아도 상품권이다.
 // 이마트처럼 업체 목록에도 있으면, 상품권만 상품권이고 다른 쿠폰은 업체의 카테고리를 따른다(2026-12-23 사용자 결정)
-const PURE = ['백화점', '신세계', '신세계이마트', '이마트', '홈플러스', '롯데마트', '코스트코', '롯데', '현대', '갤러리아', 'AK플라자', '문화', '도서', '북앤라이프', '온누리', '지역', '사랑', '관광', '지역화폐'];
+const PURE = ['백화점', '신세계', '신세계이마트', '이마트', '홈플러스', '롯데마트', '코스트코', '롯데', '현대', '갤러리아', 'AK플라자', '문화', '도서', '북앤라이프', '온누리', '지역', '사랑', '관광', '지역화폐',
+  '컬쳐랜드', '컬처랜드', '해피머니', '문화상품권', '도서문화상품권'];
+// 상품권만 파는 업체. 업체 목록에는 보이지 않고, 상품권 목록에 이름이 있을 때만 업체로도 알아본다(이름만 있어도 상품권)
+const GIFT_SHOPS = SHOPS.filter(([, category]) => category === 'giftcard').map(([name, , also = []]) => [name, ...also]);
+export function giftShops(rules) {
+  const taken = new Set(rules.filter((r) => r.name).flatMap((r) => [r.name, ...r.also]).map(compact));
+  const pure = new Set(rules.find((r) => r.key === 'pure').words.map(compact));
+  return GIFT_SHOPS.map((names) => names.filter((w) => pure.has(compact(w)) && !taken.has(compact(w)))).filter((names) => names.length)
+    .map(([name, ...also]) => ({ name, category: 'giftcard', also, items: [] }));
+}
 
 // 상품 종류. 우리말은 뒤에 오는 낱말이 본체라서(치킨버거는 버거) 가장 뒤에서 끝나는 것을 고른다
 const KINDS = [
@@ -65,8 +74,8 @@ export const compact = (s) => s.replace(/[^가-힣A-Za-z0-9]/g, '').toLowerCase(
 export const SHOP_LIST = SHOPS.map(([name, category]) => ({ name, category }));
 
 const base = new Map([
-  ['pure', { key: 'pure', words: PURE }],
-  ...SHOPS.map(([name, category, also = [], alone = []]) => [`shop:${name}`, {
+  ['pure', { key: 'pure', words: PURE, merged: true }],
+  ...SHOPS.filter(([, category]) => category !== 'giftcard').map(([name, category, also = [], alone = []]) => [`shop:${name}`, {
     key: `shop:${name}`, name, category, also: [...new Set([...also, ...alone])].filter((w) => w !== name), items: ITEMS[name] || [],
   }]),
   ...KINDS.map(([category, words]) => [`kind:${category}`, { key: `kind:${category}`, category, words }]),
@@ -80,20 +89,37 @@ const NAME_MAX = 20; const WORDS_MAX = 60;
 const goodWord = (w) => typeof w === 'string' && compact(w).length >= 2 && w.length <= NAME_MAX;
 const words = (list) => (Array.isArray(list) ? list.filter(goodWord).slice(0, WORDS_MAX) : []);
 
-// 서버나 폰에서 읽은 값에서 형식이 맞는 것만 남긴다. { 'shop:이름': { deleted } 또는 업체 기준, 'pure'·'kind:카테고리': { words } }
+const isKind = (key) => key.startsWith('kind:') && key !== 'kind:giftcard' && !!categoryOf(key.slice(5));
+
+// 서버나 폰에서 읽은 값에서 형식이 맞는 것만 남긴다. { 'shop:이름': { deleted } 또는 업체 기준, 'kind:카테고리': { deleted } 또는 { words }, 'pure': { words, merged } }
 export function cleanRuleEdits(items) {
   const out = {};
   if (!items || typeof items !== 'object' || Array.isArray(items)) return out;
+  const gift = [];
   for (const [key, it] of Object.entries(items)) {
     if (!it) continue;
-    if (!key.startsWith('shop:')) {
-      if (base.has(key) && Array.isArray(it.words)) out[key] = { words: words(it.words) };
-    } else if (it.deleted === true) {
-      if (base.has(key)) out[key] = { deleted: true };
+    if (it.deleted === true) {
+      if (key !== 'pure' && base.has(key)) out[key] = { deleted: true };
+    } else if (!key.startsWith('shop:')) {
+      if ((key === 'pure' || isKind(key)) && Array.isArray(it.words)) out[key] = { words: words(it.words) };
     } else if (goodWord(key.slice(5)) && categoryOf(it.category)) {
-      out[key] = { category: it.category, also: words(it.also), items: words(it.items) };
+      const shop = { category: it.category, also: words(it.also), items: words(it.items) };
+      if (shop.category === 'giftcard') {
+        gift.push(key.slice(5), ...shop.also);
+        if (base.has(key)) out[key] = { ...shop, category: base.get(key).category };
+      } else out[key] = shop;
     }
   }
+  return moveGift(out, items, gift);
+}
+
+// v0.34.0 전에는 상품권 카테고리인 업체가 따로 있었다. 그때 고친 것을 상품권 목록으로 옮긴다. 옮긴 뒤에 저장한 목록에는 merged가 있다
+function moveGift(out, items, gift) {
+  if (out.pure && items.pure.merged === true) { out.pure.merged = true; return out; }
+  const gone = GIFT_SHOPS.filter(([name]) => items[`shop:${name}`]?.deleted === true || out[`shop:${name}`]).flat();
+  if (!out.pure && !gift.length && !gone.length) return out;
+  const all = [...(out.pure?.words || PURE), ...GIFT_SHOPS.flat(), ...gift].filter((w) => !gone.includes(w));
+  out.pure = { words: [...new Set(all)].slice(0, WORDS_MAX), merged: true };
   return out;
 }
 
@@ -101,10 +127,14 @@ export function cleanRuleEdits(items) {
 export function mergeRules(edits) {
   const out = [];
   for (const [key, rule] of base) if (!edits[key]?.deleted) out.push(edits[key] ? { ...rule, ...edits[key], state: 'edited' } : { ...rule, state: 'base' });
-  for (const [key, it] of Object.entries(edits)) if (!base.has(key)) out.push({ key, name: key.slice(5), ...it, state: 'added' });
+  for (const [key, it] of Object.entries(edits)) if (!base.has(key)) out.push({ key, ...(isKind(key) ? { category: key.slice(5) } : { name: key.slice(5) }), ...it, state: 'added' });
   return out;
 }
-export const deletedRules = (edits) => Object.keys(edits).filter((k) => edits[k].deleted).map((key) => ({ key, name: key.slice(5) }));
+// 마지막 업데이트로 나간 기준(shipped)과 다른 것의 key
+export const changedRules = (edits, shipped) => [...new Set([...Object.keys(edits), ...Object.keys(shipped)])].filter((k) => JSON.stringify(edits[k]) !== JSON.stringify(shipped[k]));
+// 화면에 부르는 이름
+export const ruleTitle = (r) => (r.key === 'pure' ? '상품권' : r.key.startsWith('kind:') ? `${categoryOf(r.key.slice(5)).label} 상품 낱말` : r.key.slice(5));
+export const deletedRules = (edits) => Object.keys(edits).filter((k) => edits[k].deleted).map((key) => ({ key, name: ruleTitle({ key }) }));
 
 const split = (text) => [...new Map(String(text || '').split(/[\n,]/).map((w) => w.trim()).filter(Boolean).map((w) => [compact(w) || w, w])).values()];
 function wordError(list) {
@@ -115,14 +145,15 @@ function wordError(list) {
   return long ? `한 이름은 ${NAME_MAX}자까지예요.` : '';
 }
 
+const categoryError = (key) => (key === 'giftcard' ? '상품권은 1번 목록에 넣어 주세요.' : categoryOf(key) ? '' : '카테고리를 골라 주세요.');
+
 // 업체 창에 적은 것. key가 없으면 새 업체. { key, item } 또는 { error }
 export function readShopRule(form, { rules, key }) {
   const name = String(form.name || '').trim();
   if (!name) return { error: '업체 이름을 적어 주세요.' };
-  if (!categoryOf(form.category)) return { error: '카테고리를 골라 주세요.' };
   const also = split(form.also).filter((w) => compact(w) !== compact(name));
   const items = split(form.items);
-  const error = wordError([name]) || wordError(also) || wordError(items);
+  const error = categoryError(form.category) || wordError([name]) || wordError(also) || wordError(items);
   if (error) return { error };
   const mine = [name, ...also].map(compact);
   for (const r of rules) {
@@ -145,5 +176,17 @@ export function readWords(text, { rules, key }) {
       if (taken) return { error: `${categoryOf(r.category).label}에 이미 있는 낱말이에요: ${taken}` };
     }
   }
-  return { item: { words: list } };
+  return { item: key === 'pure' ? { words: list, merged: true } : { words: list } };
+}
+
+// 상품 낱말 추가 창에 적은 것. 그 카테고리의 줄이 있으면 뒤에 더한다. { key, item } 또는 { error }
+export function readNewWords(form, { rules }) {
+  const error = categoryError(form.category);
+  if (error) return { error };
+  if (!split(form.words).length) return { error: '상품 낱말을 적어 주세요.' };
+  const key = `kind:${form.category}`;
+  const had = rules.find((r) => r.key === key)?.words || [];
+  const r = readWords([...had, form.words].join(','), { rules, key });
+  if (r.error) return r;
+  return r.item.words.length > had.length ? { key, item: r.item } : { error: '이미 있는 낱말이에요.' };
 }

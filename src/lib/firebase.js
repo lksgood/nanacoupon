@@ -148,13 +148,12 @@ export async function fetchShopRules() {
   const d = (await getDocFromServer(shopRulesDoc())).data();
   return { items: d?.items ?? {}, updatedAt: d?.updatedAt?.toMillis() ?? 0 };
 }
-// 기준 하나만 바꾸고(item이 null이면 처음 기준으로), 저장된 뒤의 전체를 돌려준다. key가 null이면 모두 처음으로
+// 기준 하나만 바꾸고(item이 null이면 앱에 든 기본 기준으로), 저장된 뒤의 전체를 돌려준다. key가 null이면 전체를 item으로
 export function saveShopRule(key, item) {
   return runTransaction(fs, async (tx) => {
-    const items = { ...(await tx.get(shopRulesDoc())).data()?.items };
-    if (key === null) Object.keys(items).forEach((k) => delete items[k]);
-    else if (item) items[key] = item;
-    else delete items[key];
+    const saved = (await tx.get(shopRulesDoc())).data()?.items;
+    const items = key === null ? { ...item } : { ...saved, [key]: item };
+    if (key !== null && !item) delete items[key];
     tx.set(shopRulesDoc(), { items, updatedAt: serverTimestamp() });
     return items;
   });
