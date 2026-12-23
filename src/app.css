@@ -295,8 +295,8 @@ input[type=date]{min-height:30px;font:400 var(--fs-body) var(--font-body)}
 .screen.has-update{padding-bottom:calc(var(--tabbar-h) + 28px + 78px)}
 body:has(.update-bar) #toast{bottom:calc(var(--tabbar-h) + 16px + 78px)}
 
-/* 계정 창, 문장을 적어야 지우는 확인 창 */
-.acc-mail{margin:-4px 0 var(--sp-16);color:var(--label-secondary);overflow-wrap:anywhere}
+/* 구글 계정 화면, 문장을 적어야 지우는 확인 창 */
+.acc-actions{margin-top:var(--sp-16)}
 .acc-erase{margin-top:var(--sp-16);padding-top:var(--sp-16);border-top:var(--stroke-thin) solid var(--separator)}
 .acc-erase .t-footnote{margin-top:var(--sp-8);color:var(--label-secondary);text-align:center}
 .overlay-scrim.top.is-tall{padding-top:calc(var(--safe-top) + 12px)} /* 글이 길어서 더 위에 둬야 버튼이 키보드에 가리지 않는다 */

@@ -281,7 +281,7 @@ async function moveToStorage(verified) {
     tidying = tidyServer(uid, verified).catch((e) => console.warn('tidy failed', e));
     await tidying;
   }
-  if (state.tab === 'settings' && !state.view) render();
+  if (state.tab === 'settings' && (!state.view || state.view.type === 'account')) render();
 }
 
 /* ---------- 도우미 ---------- */
@@ -567,12 +567,7 @@ function settingsHtml() {
   const account = !fb.firebaseConfigured
     ? `<li class="row"><span>동기화<span class="sub">서버 설정이 아직 없어요. 이 폰에만 저장돼요.</span></span></li>${storageRow}`
     : state.user
-      ? `<li class="row clickable" role="button" data-action="account"><span>${esc(state.user.email)}<span class="sub">${state.syncing ? '동기화 중…' : state.syncError ? esc(state.syncError) : state.lastSync ? `마지막 동기화 <span class="nw">${formatDay(state.lastSync)}</span> <span class="nw">${new Date(state.lastSync).toLocaleTimeString('ko-KR', { hour: 'numeric', minute: '2-digit' })}</span>` : '아직 동기화 전'}</span></span><span class="trail">${ico('chevron-right', 'ico--sm')}</span></li>
-         ${storageRow}
-         <li class="row"><span>아직 올리지 않은 변경</span><span class="trail">${state.pending}건</span></li>
-         ${state.imagesPending ? `<li class="row"><span>이미지를 아직 못 받은 쿠폰<span class="sub">다른 폰에서 올리면 받아져요. 필요 없으면 지워도 돼요.</span></span><span class="trail">${state.imagesPending}개</span></li>` : ''}
-         ${photoRow()}
-         <li class="row clickable" data-action="sync"><span>지금 동기화</span><span class="trail">${ico('chevron-right', 'ico--sm')}</span></li>`
+      ? `<li class="row clickable" role="button" data-action="account"><span>구글 계정</span><span class="trail">${state.syncError ? `${ico('alert', 'ico--sm')} 동기화 필요 ` : ''}${ico('chevron-right', 'ico--sm')}</span></li>${storageRow}`
       : `<li class="row clickable" data-action="login"><span>구글로 로그인</span><span class="trail">${ico('chevron-right', 'ico--sm')}</span></li>${storageRow}`;
   return `<div class="navbar is-large"><span class="nb-title">설정</span></div>
     <ul class="list is-inset"><li class="row clickable" data-action="notes"><span>버전과 업데이트 노트<span class="sub">빌드 ${esc(BUILD_LABEL)}</span></span><span class="trail">v${esc(__VERSION__)} ${ico('chevron-right', 'ico--sm')}</span></li></ul>
@@ -589,6 +584,20 @@ function settingsHtml() {
     <div class="section-footer">화면을 가리는 잠금이에요. 폰에 저장된 이미지 파일 자체를 암호화하지는 않아요. PIN을 잊으면 앱을 지우고 다시 로그인해야 해요.</div>
     <div class="section-header">정보</div><ul class="list is-inset"><li class="row is-link"><a href="./privacy.html"><span>개인정보 처리방침</span><span class="trail">${ico('chevron-right', 'ico--sm')}</span></a></li></ul>
     ${state.admin ? adminSection() : ''}`;
+}
+
+/* ---------- 화면: 구글 계정 ---------- */
+function accountHtml() {
+  const sync = state.syncing ? '동기화 중…' : state.syncError ? esc(state.syncError) : state.lastSync ? `마지막 동기화 <span class="nw">${formatDay(state.lastSync)}</span> <span class="nw">${new Date(state.lastSync).toLocaleTimeString('ko-KR', { hour: 'numeric', minute: '2-digit' })}</span>` : '아직 동기화 전';
+  return { top: backBar('구글 계정'), body: `<ul class="list is-inset">
+      <li class="row"><span style="overflow-wrap:anywhere">${esc(state.user.email)}<span class="sub">${sync}</span></span></li>
+      <li class="row"><span>아직 올리지 않은 변경</span><span class="trail">${state.pending}건</span></li>
+      ${state.imagesPending ? `<li class="row"><span>이미지를 아직 못 받은 쿠폰<span class="sub">다른 폰에서 올리면 받아져요. 필요 없으면 지워도 돼요.</span></span><span class="trail">${state.imagesPending}개</span></li>` : ''}
+      ${photoRow()}
+      <li class="row clickable" data-action="sync"><span>지금 동기화</span><span class="trail">${ico('chevron-right', 'ico--sm')}</span></li></ul>
+    <div class="pad acc-actions"><button class="btn btn-bordered btn-block" data-action="logout">로그아웃</button>
+    <div class="acc-erase"><button class="btn btn-filled btn-destructive btn-block" data-action="erase-all">모두 지우기</button>
+    <div class="t-footnote">서버와 이 폰의 쿠폰과 사진을 모두 지우고 로그아웃해요. 되돌릴 수 없어요.</div></div></div>` };
 }
 
 /* ---------- 화면: 내 저장 공간 ---------- */
@@ -908,6 +917,7 @@ async function render() {
   if (v?.type === 'form') { html = formHtml(v); tabbar = false; }
   else if (v?.type === 'detail') { html = await detailHtml(v.id); tabbar = false; }
   else if (v?.type === 'notes') { html = notesHtml(); tabbar = false; }
+  else if (v?.type === 'account' && state.user) { html = accountHtml(); tabbar = false; }
   else if (v?.type === 'storage') { html = storageHtml(); tabbar = false; }
   else if (v?.type === 'admin') html = adminHtml();
   else if (state.tab === 'trash') html = trashHtml();
@@ -1575,7 +1585,7 @@ document.addEventListener('click', async (e) => {
       break;
     }
     case 'login': doLogin(); break;
-    case 'account': openAccountSheet(); break;
+    case 'account': state.view = { type: 'account' }; render(); scrollTop(); break;
     case 'logout':
       if (await confirmDialog({ title: '로그아웃할까요?', message: '로그아웃하면 이 폰의 쿠폰을 지울지도 물어봐요.', ok: '로그아웃' })) {
         await refreshPhotoCounts();
@@ -1594,15 +1604,7 @@ document.addEventListener('click', async (e) => {
   }
 });
 
-/* ---------- 계정 ---------- */
-function openAccountSheet() {
-  $overlay.innerHTML = `<div class="overlay-scrim" data-action="scrim"><div class="sheet" role="dialog" aria-modal="true" aria-label="계정"><div class="grabber"></div><div class="sh-title">계정</div>
-    <div class="t-footnote acc-mail">${esc(state.user.email)}</div>
-    <button class="btn btn-bordered btn-block" data-action="logout">로그아웃</button>
-    <div class="acc-erase"><button class="btn btn-filled btn-destructive btn-block" data-action="erase-all">모두 지우기</button>
-    <div class="t-footnote">서버와 이 폰의 쿠폰과 사진을 모두 지우고 로그아웃해요. 되돌릴 수 없어요.</div></div>
-    <button class="btn btn-plain btn-block mt" data-action="viewer-close">닫기</button></div></div>`;
-}
+/* ---------- 계정 지우기 ---------- */
 async function wipePhone() {
   await clearLocalData();
   await loadSettings();
@@ -1709,12 +1711,12 @@ async function updateAdmin(recheck = false) {
   if (state.user?.uid !== uid || state.admin === yes) return;
   state.admin = yes;
   showScreenHud();
-  if (state.tab === 'settings' && (!state.view || state.view.type === 'admin' || state.view.type === 'notes' || state.view.type === 'storage')) render();
+  if (state.tab === 'settings' && (!state.view || state.view.type === 'admin' || state.view.type === 'notes' || state.view.type === 'storage' || state.view.type === 'account')) render();
 }
 async function onUser(user) {
   state.user = user ? { uid: user.uid, email: user.email } : null;
   state.admin = false;
-  if (!user) { state.gate = 'login'; render(); await wipeIfOwnerErased(); return; }
+  if (!user) { if (state.view?.type === 'account') state.view = null; state.gate = 'login'; render(); await wipeIfOwnerErased(); return; }
   let allowed = await getSetting(`allowed:${user.uid}`, false);
   if (!allowed) {
     // 로그인 직후 서버에서 허용 여부를 확인하는 동안 로그인 화면이 그대로 보이면
