@@ -679,9 +679,9 @@ function settingsHtml() {
     <ul class="list is-inset"><li class="row clickable" data-action="notes"><span>버전과 업데이트 노트<span class="sub">빌드 ${esc(BUILD_LABEL)}</span></span><span class="trail">v${esc(__VERSION__)} ${ico('chevron-right', 'ico--sm')}</span></li></ul>
     <div class="section-header">계정 / 디바이스</div><ul class="list is-inset">${account}</ul>
     <div class="section-header">만료 임박</div><ul class="list is-inset"><li class="row"><span>임박 기준</span><span class="trail"><div class="stepper"><button data-action="thr" data-d="-1" aria-label="빼기">${ico('minus', 'ico--sm')}</button><button class="val" data-action="thr-input" aria-label="임박 기준 ${s.threshold}일, 눌러서 직접 입력">${s.threshold}일</button><button data-action="thr" data-d="1" aria-label="더하기">${ico('plus', 'ico--sm')}</button></div></span></li></ul>
+    ${state.user ? notifSection(s, standalone) : ''}
     <div class="section-header">홈 화면</div><ul class="list is-inset">${toggleRow('showFav', '즐겨찾기 보이기', s.showFav)}${toggleRow('showExp', '만료 임박 보이기', s.showExp)}</ul>
     <div class="section-footer">숨겨도 쿠폰은 전체 목록에 그대로 있어요. 순서는 홈에서 제목 오른쪽 손잡이를 끌어 바꿔요. 이 설정은 이 폰에만 적용돼요.</div>
-    ${state.user ? notifSection(s, standalone) : ''}
     <div class="section-header">앱 잠금</div><ul class="list is-inset">${s.lockHash
       ? `<li class="row clickable" data-action="lock-delay"><span>잠그는 시점<span class="sub">앱을 나갔다 돌아왔을 때</span></span><span class="trail">${esc((LOCK_DELAYS.find((d) => d[0] === s.lockDelay) || LOCK_DELAYS[1])[1])} ${ico('chevron-right', 'ico--sm')}</span></li>
          <li class="row clickable" data-action="lock-change"><span>PIN 바꾸기</span><span class="trail">${ico('chevron-right', 'ico--sm')}</span></li>
