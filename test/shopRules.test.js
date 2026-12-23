@@ -1,7 +1,7 @@
 import 'fake-indexeddb/auto';
 import { readFileSync } from 'node:fs';
 import { describe, it, expect, afterEach, beforeEach } from 'vitest';
-import { changedRules, cleanRuleEdits, deletedRules, mergeRules, readNewWords, readShopRule, readWords } from '../src/lib/shopRules.js';
+import { changedRules, cleanRuleEdits, deletedRules, mergeRules, readGiftRule, readNewWords, readShopRule, readWords } from '../src/lib/shopRules.js';
 import { guessFromForm, useRules } from '../src/lib/shops.js';
 import { parseCoupon } from '../src/lib/ocrParse.js';
 import { ruleRowsHtml, ruleFormHtml } from '../src/lib/rulesPanel.js';
@@ -10,6 +10,9 @@ import { readShopRules } from '../scripts/fetch-shop-rules.mjs';
 import { clearLocalData, setSetting } from '../src/lib/db.js';
 
 const shop = (o) => ({ category: 'cafe', also: [], items: [], ...o });
+const gifts = (edits) => Object.fromEntries(mergeRules(edits).filter((r) => r.key.startsWith('gift:')).map((r) => [r.gift, r.also]));
+// 상품권 목록을 이 이름들로만 채운 기준
+const only = (...names) => cleanRuleEdits({ pure: { words: names, merged: true } });
 const text = (t) => { const { issuer, category } = parseCoupon(t); return { issuer, category }; };
 afterEach(() => useRules({}));
 
@@ -39,7 +42,7 @@ describe('고친 기준 적용', () => {
     expect(guessFromForm({ issuer: 'CU' })).toBe('store');
   });
   it('상품권으로 넣을 이름에 업체를 넣고 빼면 그 업체의 금액권만 바뀐다', () => {
-    useRules({ pure: { words: ['비비큐', 'CU'] } });
+    useRules(only('비비큐', 'CU'));
     expect(text('이마트 5만원 상품권').category).toBe('beauty');
     expect(text('모바일 상품권 3만원\n교환처   BBQ').category).toBe('giftcard'); // 다른 표기로 적어도 같은 업체
     expect(text('BBQ 2만원권').category).toBe('giftcard');
@@ -49,22 +52,29 @@ describe('고친 기준 적용', () => {
     expect(text('이마트24 5천원권').category).toBe('store');
   });
   it('항상 상품권인 이름을 바꾼다', () => {
-    useRules({ pure: { words: ['나나페이', '백화점'] } });
+    useRules(only('나나페이', '백화점'));
     expect(text('나나페이 1만원 상품권\n교환처   CU').category).toBe('giftcard');
     expect(text('온누리 상품권\n교환처   CU').category).toBe('store');
     expect(text('롯데백화점 10만원권\n교환처   CU').category).toBe('giftcard');
-    useRules({ pure: { words: [] } });
+    useRules(only());
     expect(text('롯데백화점 10만원권\n교환처   CU').category).toBe('store');
   });
   it('컬쳐랜드와 해피머니는 1번 목록에서 넣고 뺀다', () => {
     expect(text('컬처랜드\n5만원')).toEqual({ issuer: '컬쳐랜드', category: 'giftcard' });
     expect(guessFromForm({ issuer: '해피머니' })).toBe('giftcard');
-    useRules({ pure: { words: ['컬쳐랜드'], merged: true } });
+    useRules(only('컬쳐랜드'));
     expect(guessFromForm({ issuer: '컬쳐랜드' })).toBe('giftcard');
     expect(guessFromForm({ issuer: '해피머니' })).toBe('');
     useRules({ 'shop:해피머니': shop({ category: 'movie' }) }); // 업체로 더하면 업체 카테고리, 상품권만 상품권
     expect(guessFromForm({ issuer: '해피머니' })).toBe('movie');
     expect(guessFromForm({ issuer: '해피머니', productName: '3만원권' })).toBe('giftcard');
+  });
+  it('상품권을 하나씩 더하고, 고치고, 지운다', () => {
+    useRules({ 'gift:나나페이': { also: ['나나머니'] }, 'gift:온누리': { deleted: true }, 'gift:해피머니': { also: ['해피캐시'] } });
+    expect(text('나나머니 1만원 상품권\n교환처   CU').category).toBe('giftcard');
+    expect(text('해피캐시 상품권\n교환처   CU').category).toBe('giftcard');
+    expect(text('온누리 상품권\n교환처   CU').category).toBe('store');
+    expect(text('문화상품권 1만원\n교환처   CU').category).toBe('giftcard');
   });
   it('상품 낱말 줄을 더하고 지운다', () => {
     useRules({ 'kind:etc': { words: ['우산'] }, 'kind:pizza': { deleted: true } });
@@ -88,7 +98,7 @@ describe('기준 목록', () => {
     expect(Object.values(by).filter((r) => r.category === 'giftcard')).toEqual([]);
     expect(by['shop:나나상회']).toMatchObject({ state: 'added' });
     expect(by['shop:이마트']).toMatchObject({ state: 'base', category: 'beauty' });
-    expect(by.pure.words).toEqual(expect.arrayContaining(['문화', '이마트', '홈플러스', '롯데마트', '코스트코', '컬쳐랜드', '컬처랜드', '해피머니', '문화상품권', '도서문화상품권']));
+expect(gifts(edits)).toMatchObject({ 이마트: [], 홈플러스: [], 롯데마트: [], 코스트코: [], 컬쳐랜드: ['컬처랜드'], 해피머니: [], 문화상품권: ['문화'], 도서문화상품권: ['도서'], 지역화폐: ['지역', '사랑'] });
     expect(by['shop:GS25']).toBeUndefined();
     expect(deletedRules(edits)).toEqual([{ key: 'shop:GS25', name: 'GS25' }, { key: 'kind:pizza', name: '피자 상품 낱말' }]);
     expect(by['shop:버거킹'].items).toContain('와퍼');
@@ -96,20 +106,25 @@ describe('기준 목록', () => {
   it('망가진 값은 버린다', () => {
     expect(cleanRuleEdits(null)).toEqual({});
     expect(cleanRuleEdits([1])).toEqual({});
-    expect(cleanRuleEdits({ 'shop:가': shop(), 'shop:나나': shop({ category: '없는것' }), 엉뚱: { words: [] }, 'kind:없음': { words: ['가나'] }, pure: { words: ['가', '문화', 3], merged: true }, 'kind:giftcard': { words: ['가나'] }, 'kind:etc': { deleted: true }, 'kind:cafe': { deleted: true }, 'shop:없던것': { deleted: true } }))
-      .toEqual({ pure: { words: ['문화'], merged: true }, 'kind:cafe': { deleted: true } });
+    expect(cleanRuleEdits({ 'shop:가': shop(), 'shop:나나': shop({ category: '없는것' }), 엉뚱: { words: [] }, 'kind:없음': { words: ['가나'] }, 'gift:가': { also: [] }, 'gift:없던것': { deleted: true }, 'gift:나나페이': { also: ['가', '나나', 3] }, 'gift:신세계': { deleted: true }, 'kind:giftcard': { words: ['가나'] }, 'kind:etc': { deleted: true }, 'kind:cafe': { deleted: true }, 'shop:없던것': { deleted: true } }))
+      .toEqual({ 'gift:나나페이': { also: ['나나'] }, 'gift:신세계': { deleted: true }, 'kind:cafe': { deleted: true } });
   });
-  it('예전에 상품권 카테고리로 고친 업체는 1번 목록으로 옮긴다', () => {
-    const pureOf = (e) => cleanRuleEdits(e).pure?.words;
-    const old = { 'shop:나나페이': shop({ category: 'giftcard', also: ['나나머니'] }), 'shop:CU': shop({ category: 'giftcard', also: ['씨유'], items: ['득템'] }), 'shop:해피머니': { deleted: true } };
-    const now = cleanRuleEdits(old);
-    expect(now.pure.words).toEqual(expect.arrayContaining(['이마트', '컬쳐랜드', '나나페이', '나나머니', 'CU', '씨유']));
-    expect(now.pure.words).not.toContain('해피머니');
-    expect(now).toEqual({ pure: { words: now.pure.words, merged: true }, 'shop:CU': shop({ category: 'store', also: ['씨유'], items: ['득템'] }) });
+  const OLD = ['백화점', '신세계', '신세계이마트', '이마트', '홈플러스', '롯데마트', '코스트코', '롯데', '현대', '갤러리아', 'AK플라자', '문화', '도서', '북앤라이프', '온누리', '지역', '사랑', '관광', '지역화폐', '컬쳐랜드', '컬처랜드', '해피머니', '문화상품권', '도서문화상품권'];
+  const pure = (words, merged = true) => cleanRuleEdits({ pure: { words, merged } });
+  it('한 칸에 적던 상품권 목록(v0.34.0)을 하나씩으로 옮긴다', () => {
+    expect(pure(OLD)).toEqual({});
+    expect(pure(OLD.filter((w) => w !== '신세계이마트'))).toEqual({}); // 이마트가 있으면 없어도 같다
+    const now = pure([...OLD.filter((w) => !['온누리', '컬처랜드', '문화상품권'].includes(w)), '나나페이']);
+    expect(now).toEqual({ 'gift:온누리': { deleted: true }, 'gift:컬쳐랜드': { also: [] }, 'gift:문화상품권': { deleted: true }, 'gift:문화': { also: [] }, 'gift:나나페이': { also: [] } });
     expect(cleanRuleEdits(now)).toEqual(now);
-    // 예전에 고친 1번 목록에는 없던 이름을 더하고, 옮긴 뒤에 뺀 이름은 되살리지 않는다
-    expect(pureOf({ pure: { words: ['문화'] } })).toEqual(['문화', '컬쳐랜드', '컬처랜드', '해피머니', '문화상품권', '도서문화상품권']);
-    expect(pureOf({ ...old, pure: { words: ['문화'], merged: true } })).toEqual(['문화']);
+    // 옛 버전 앱이 다시 적은 목록이 남아 있어도 새로 고친 것이 이긴다
+    expect(cleanRuleEdits({ pure: { words: OLD, merged: true }, 'gift:온누리': { deleted: true } })).toEqual({ 'gift:온누리': { deleted: true } });
+  });
+  it('예전에 상품권 카테고리로 고친 업체도 상품권으로 옮긴다', () => {
+    const old = { 'shop:나나페이': shop({ category: 'giftcard', also: ['나나머니'] }), 'shop:CU': shop({ category: 'giftcard', also: ['씨유'], items: ['득템'] }), 'shop:해피머니': { deleted: true } };
+    expect(cleanRuleEdits(old)).toEqual({ 'gift:해피머니': { deleted: true }, 'gift:나나페이': { also: [] }, 'gift:나나머니': { also: [] }, 'gift:CU': { also: [] }, 'gift:씨유': { also: [] }, 'shop:CU': shop({ category: 'store', also: ['씨유'], items: ['득템'] }) });
+    expect(gifts(pure(['문화'], false))).toEqual({ 문화상품권: ['문화'], 컬쳐랜드: ['컬처랜드'], 해피머니: [], 도서문화상품권: [] });
+    expect(gifts(cleanRuleEdits({ ...old, pure: { words: ['문화상품권'], merged: true } }))).toEqual({ 문화상품권: [] });
     expect(cleanRuleEdits({ 'shop:CU': shop() })).toEqual({ 'shop:CU': shop() });
   });
 });
@@ -132,10 +147,18 @@ describe('적은 것 확인', () => {
     }
   });
   it('낱말 목록', () => {
-    expect(readWords('문화\n온누리, 문화', { rules, key: 'pure' })).toEqual({ item: { words: ['문화', '온누리'], merged: true } });
-    expect(readWords('', { rules, key: 'pure' })).toEqual({ item: { words: [], merged: true } });
     expect(readWords('치킨', { rules, key: 'kind:cafe' }).error).toMatch(/치킨/);
     expect(readWords('latte', { rules, key: 'kind:cafe' }).error).toMatch(/한글/);
+  });
+  it('상품권 이름과 다른 표기', () => {
+    const add = (name, also, key) => readGiftRule({ name, also }, { rules, key });
+    expect(add(' 나나페이 ', '나나머니, 나나페이\n나나머니')).toEqual({ key: 'gift:나나페이', item: { also: ['나나머니'] } });
+    expect(add('CU', '').item).toEqual({ also: [] }); // 업체 목록에 있어도 된다
+    expect(add('컬쳐랜드', '컬처랜드', 'gift:컬쳐랜드')).toEqual({ key: 'gift:컬쳐랜드', item: { also: ['컬처랜드'] } });
+    expect(add('', '').error).toMatch(/이름/);
+    expect(add('가', '').error).toMatch(/두 글자/);
+    expect(add('이 마트', '').error).toMatch(/이마트/);
+    expect(add('나나페이', '컬처랜드').error).toMatch(/컬쳐랜드/);
   });
   it('상품 낱말 추가는 있던 줄에 더하고, 없으면 새 줄을 만든다', () => {
     const add = (category, words, r = rules) => readNewWords({ category, words }, { rules: r });
@@ -245,7 +268,6 @@ describe('화면', () => {
     const html = ruleRowsHtml({});
     expect(html.match(/<div class="section-header">[^<]*상품권[^<]*<\/div>/g)).toEqual(['<div class="section-header">1. 상품권</div>']);
     for (const f of [ruleFormHtml(null), ruleFormHtml(null, 'words')]) expect(f).not.toMatch(/value="giftcard"/);
-    expect(ruleFormHtml(mergeRules({}).find((r) => r.key === 'pure'))).toMatch(/al-title">상품권</);
   });
   it('상품 낱말도 추가하고 지우고 되살린다', () => {
     const edits = { 'kind:pizza': { deleted: true }, 'kind:etc': { words: ['우산'] } };
@@ -257,13 +279,19 @@ describe('화면', () => {
     expect(ruleFormHtml(null, 'words')).toMatch(/상품 낱말 추가[^]*name="category"[^]*name="words"/);
     const rules = mergeRules({});
     expect(ruleFormHtml(rules.find((r) => r.key === 'kind:cafe'))).toMatch(/data-r="del"/);
-    expect(ruleFormHtml(rules.find((r) => r.key === 'pure'))).not.toMatch(/data-r="del"/);
   });
   it('업체 창에 상품권 체크가 없다', () => expect(ruleFormHtml(null)).not.toMatch(/checkbox|voucher/));
-  it('1번 상품권에는 제목 없이 이름만', () => {
-    const row = ruleRowsHtml({}).match(/<li[^>]*data-key="pure"[^]*?<\/li>/)[0];
-    expect(row).not.toMatch(/<b>/);
-    expect(row).toMatch(/>백화점, 신세계/);
+  it('상품권도 이름마다 한 줄이고, 창에는 다른 표기만 있다', () => {
+    const edits = { 'gift:나나페이': { also: ['나나머니'] }, 'gift:온누리': { deleted: true } };
+    const html = ruleRowsHtml(edits);
+    expect(html).toMatch(/1\. 상품권[^]*data-action="rule-add" data-kind="gift"[^]*data-key="gift:이마트"[^]*2\. 업체 이름/);
+    expect(html.match(/<li[^>]*data-key="gift:나나페이"[^]*?<\/li>/)[0]).toMatch(/<b>나나페이<\/b> <small class="rule-mark">추가함<\/small><span class="sub"><b>다른 표기:<\/b> 나나머니</);
+    expect(html).toMatch(/지운 상품권[^]*?data-action="rule-restore" data-key="gift:온누리"/);
+    const form = ruleFormHtml(mergeRules(edits).find((r) => r.key === 'gift:컬쳐랜드'));
+    expect(form).toMatch(/al-title">컬쳐랜드<[^]*name="also"[^]*컬처랜드[^]*취소[^]*지우기[^]*저장/);
+    expect(form).not.toMatch(/name="(?:category|items|name)"/);
+    expect(ruleFormHtml(null, 'gift')).toMatch(/상품권 추가[^]*name="name"[^]*name="also"/);
+    expect(ruleFormHtml(null, 'gift')).not.toMatch(/name="(?:category|items)"/);
   });
   it('적은 글자를 그대로 태그로 쓰지 않는다', () => {
     const bad = '<img src=x>"나나';

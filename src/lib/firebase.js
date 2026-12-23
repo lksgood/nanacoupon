@@ -2,6 +2,7 @@ import { initializeApp } from 'firebase/app';
 import { getAuth, deleteUser, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult, onAuthStateChanged, signOut } from 'firebase/auth';
 import { getMessaging, getToken, deleteToken, isSupported } from 'firebase/messaging';
 import { getStorage, ref, uploadBytes, getBytes, deleteObject, listAll } from 'firebase/storage';
+import { cleanRuleEdits } from './shopRules.js';
 import { seoulHour } from './dates.js';
 import { initializeFirestore, collection, getDocs, getDocsFromServer, getCountFromServer, getDocFromServer, doc, setDoc, updateDoc, deleteDoc, runTransaction, serverTimestamp, Timestamp, Bytes, where, limit, query, onSnapshot, documentId } from 'firebase/firestore';
 
@@ -152,7 +153,7 @@ export async function fetchShopRules() {
 export function saveShopRule(key, item) {
   return runTransaction(fs, async (tx) => {
     const saved = (await tx.get(shopRulesDoc())).data()?.items;
-    const items = key === null ? { ...item } : { ...saved, [key]: item };
+    const items = key === null ? { ...item } : { ...cleanRuleEdits(saved), [key]: item }; // 옛 모양으로 저장된 것은 이때 새 모양으로 바뀐다
     if (key !== null && !item) delete items[key];
     tx.set(shopRulesDoc(), { items, updatedAt: serverTimestamp() });
     return items;
