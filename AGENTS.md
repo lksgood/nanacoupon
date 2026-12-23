@@ -67,8 +67,11 @@ GPT·Codex·Claude와 사람이 작업 전에 읽는 공통 안내예요. 문서
 ## 빌드·배포 규칙
 
 - 명령: `npm ci`, `npm test`, `npm run build`
-- 작업 하나에 PR 하나. PR을 만들기 전에 `npm test`와 `npm run build`를 통과시켜요.
-- 통과하면 main에 squash 병합해요. main에 병합하면 GitHub Actions(`.github/workflows/deploy.yml`)가 테스트·빌드 후 Firebase Hosting에 배포해요. 배포 성공을 Actions 결과로 확인해요.
+- 문서(`docs/` 폴더, `.md` 파일)만 바꿀 때는 PR 없이 main에 바로 올려요. 테스트와 배포는 돌지 않아요(2026-12-23 사용자 결정). 다른 파일이 하나라도 섞이면 아래 규칙을 따르고, `release-notes.json`은 앱에 들어가는 파일이라 문서가 아니에요.
+- 문서는 될 수 있으면 다음 앱 수정에 묶어서 올려요.
+- `docs/변경기록.md`는 `test/releaseNotes.test.js`가 읽어요. 이 파일만 고칠 때는 버전 제목(`## vX.Y.Z (`)을 지우거나 바꾸지 않았는지 `npm test`로 확인하고 올려요.
+- 앱을 바꾸는 작업은 작업 하나에 PR 하나. PR을 만들기 전에 `npm test`와 `npm run build`를 통과시켜요.
+- 통과하면 main에 squash 병합해요. 문서만 바뀐 것이 아니면 main에 병합할 때 GitHub Actions(`.github/workflows/deploy.yml`)가 테스트·빌드 후 Firebase Hosting에 배포해요. 배포 성공을 Actions 결과로 확인해요.
 - 앱을 바꾸는 작업은 `package.json` 버전(v0.x.y)을 올리고 `release-notes.json` 맨 위에 항목을 추가해요(둘이 맞는지 `test/releaseNotes.test.js`가 확인해요).
 - 업데이트 노트는 항상 짧게 써요(2026-12-22 사용자 결정). 앱 쓰는 사람이 한눈에 보는 글이에요.
   - 제목은 20자, 항목은 3개, 한 항목은 35자까지예요(테스트가 확인해요). 한두 줄이면 더 좋아요.
