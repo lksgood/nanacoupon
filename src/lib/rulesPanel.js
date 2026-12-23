@@ -1,6 +1,6 @@
 // 앱 관리자 화면의 '분류 기준' 탭. 글자만 만들고, 누르는 일은 main.js가 맡는다.
 import { CATEGORIES, categoryOf } from './categories.js';
-import { compact, deletedRules, mergeRules } from './shopRules.js';
+import { deletedRules, mergeRules } from './shopRules.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const mark = (r) => (r.state === 'edited' ? ' <small class="rule-mark">고침</small>' : r.state === 'added' ? ' <small class="rule-mark">추가함</small>' : '');
@@ -12,16 +12,15 @@ const row = (r, body, lines = []) => `<li class="row clickable" role="button" da
 export function ruleRowsHtml(edits) {
   const rules = mergeRules(edits);
   const pure = rules.find((r) => r.key === 'pure');
-  const gift = new Set(pure.words.map(compact));
   const gone = deletedRules(edits);
-  const shopLines = (r) => [r.also.length && `${bold('다른 표기:')} ${list(r.also)}`, r.items.length && `${bold('상품:')} ${list(r.items)}`, r.category !== 'giftcard' && [r.name, ...r.also].some((w) => gift.has(compact(w))) && '상품권은 1번 기준으로'].filter(Boolean);
+  const shopLines = (r) => [r.also.length && `${bold('다른 표기:')} ${list(r.also)}`, r.items.length && `${bold('상품:')} ${list(r.items)}`].filter(Boolean);
   const shops = CATEGORIES.map((c) => {
     const own = rules.filter((r) => r.name && r.category === c.key);
     return own.length ? `<div class="rule-group"><div class="section-header">${c.label}</div><ul class="list is-inset">${own.map((r) => row(r, bold(r.name), shopLines(r))).join('')}</ul></div>` : '';
   }).join('');
   return `<div class="section-footer">쿠폰을 넣을 때 1번부터 차례로 보고, 먼저 맞는 것으로 정해요. 줄을 누르면 고칠 수 있어요.</div>
     <div class="section-header">1. 상품권으로 넣을 이름</div><ul class="list is-inset">${row(pure, list(pure.words))}</ul>
-    <div class="section-footer">이 이름의 상품권이나 금액권은 상품권으로 넣어요. 여기에 없는 업체는 상품권도 2번의 카테고리로 들어가요. 예: CU 상품권은 편의점</div>
+    <div class="section-footer">여기 있는 이름의 상품권과 금액권은 모두 상품권이에요. 2번에 같은 이름이 있어도 1번이 먼저예요.<br>여기에 없는 업체는 상품권도 2번의 카테고리로 들어가요. 예: CU 상품권은 편의점</div>
     <div class="section-header">2. 업체 이름</div>
     <div class="pad rule-tools"><label class="searchbar"><input id="rule-q" type="search" placeholder="업체 찾기" aria-label="업체 찾기" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"></label><button class="btn btn-bordered btn-block" data-action="rule-add">업체 추가</button></div>
     ${shops}<div class="section-footer hidden" id="rule-none">찾는 업체가 없어요. 업체 추가로 넣어 주세요.</div>
