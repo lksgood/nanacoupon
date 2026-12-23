@@ -76,3 +76,10 @@ describe('홈에 보일 카테고리', () => {
     expect(usedCategories([])).toEqual([]);
   });
 });
+
+describe('상품권 이름', () => {
+  it('이름만 짧게 하고 저장된 키는 그대로라 예전 쿠폰도 이어진다', () => {
+    expect(categoryOf('giftcard').label).toBe('상품권');
+    expect(usedCategories([{ category: 'giftcard' }]).map((c) => c.label)).toEqual(['상품권']);
+  });
+});
