@@ -165,7 +165,7 @@ function isVoucher(line) {
 const PURE = /(?:문화|도서|북앤라이프|온누리|지역|사랑|관광|(?:신세계|롯데|현대|갤러리아|AK플라자)(?:이마트)?)(?:상품권|금액권|기프트카드)|지역화폐/i;
 const DEPARTMENT = /백화점(?:상품권|금액권|기프트카드|\d+[만천]?원권)/;
 // 업체로는 쇼핑이지만 금액권은 상품권으로 보는 곳(2026-12-23 사용자 결정)
-const VOUCHER_SHOPS = new Set(['이마트']);
+const VOUCHER_SHOPS = new Set(['이마트', '홈플러스', '롯데마트', '코스트코']);
 const CULTURE = /컬[쳐처]랜드|해피머니/;
 function isPureVoucher(line) {
   if (NOT_VOUCHER.test(line)) return false;
@@ -201,7 +201,7 @@ function kindOf(name) {
 function settle(names) {
   const uniq = [...new Set(names)];
   const cats = new Set(uniq.map((n) => byName.get(n)));
-  return { name: uniq.length === 1 ? uniq[0] : '', category: cats.size === 1 ? [...cats][0] : '' };
+  return { name: uniq.length === 1 ? uniq[0] : '', category: cats.size === 1 ? [...cats][0] : '', mart: uniq.length > 0 && uniq.every((n) => VOUCHER_SHOPS.has(n)) };
 }
 function fromLines(lines) {
   const own = lines.filter((l) => !MAKER.test(l) || isVoucher(l));
@@ -224,7 +224,7 @@ export function guessFromText(text, { issuer = '', rawIssuer = '', productName =
   // 업체가 엇갈리거나 모르는 가게면, 금액권 이름에 적힌 업체(스타벅스 3만원권)를 본다
   const shop = [named, fromLines(vouchers), found].find((s) => s.category);
   const known = shop?.category || kindOf(issuer) || kindOf(name);
-  const pure = lines.some(isPureVoucher) || (vouchers.length && VOUCHER_SHOPS.has(shop?.name));
+  const pure = lines.some(isPureVoucher) || (vouchers.length && shop?.mart);
   return {
     issuer: named.name && !issuer.includes(named.name) ? named.name : issuer || found.name,
     category: pure ? 'giftcard' : known || (vouchers.length ? 'giftcard' : ''),
@@ -238,7 +238,7 @@ export function guessFromForm({ issuer = '', productName = '' } = {}) {
   const voucher = [productName, issuer, `${issuer} ${productName}`].some(isVoucher);
   let shop = settle(shopsIn(issuer, true));
   if (!shop.category && !kindOf(issuer) && (!issuer.trim() || isVoucher(productName))) shop = fromLines([productName]);
-  if (voucher && VOUCHER_SHOPS.has(shop.name)) return 'giftcard';
+  if (voucher && shop.mart) return 'giftcard';
   return shop.category || kindOf(issuer) || kindOf(productName) || (voucher ? 'giftcard' : '');
 }
 
