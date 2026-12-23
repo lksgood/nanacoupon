@@ -1,7 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import { CATEGORIES } from '../src/lib/categories.js';
 import { parseCoupon } from '../src/lib/ocrParse.js';
-import { SHOP_LIST, autoCategory, guessFromForm, guessFromText } from '../src/lib/shops.js';
+import { SHOP_LIST } from '../src/lib/shopRules.js';
+import { autoCategory, guessFromForm, guessFromText } from '../src/lib/shops.js';
 
 const read = (text) => { const { issuer, category } = parseCoupon(text); return [issuer, category]; };
 

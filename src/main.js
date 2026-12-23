@@ -23,7 +23,10 @@ import { attachBarcodeDrag } from './lib/barcodeDrag.js';
 import { recognizeText } from './lib/ocr.js';
 import { parseCoupon } from './lib/ocrParse.js';
 import { ocrRunningText, ocrFailedText } from './lib/ocrNote.js';
-import { autoCategory } from './lib/shops.js';
+import { autoCategory, useRules } from './lib/shops.js';
+import { cleanRuleEdits, mergeRules, readShopRule, readWords } from './lib/shopRules.js';
+import { keepRules, refreshRules, savedRules } from './lib/ruleStore.js';
+import { ruleFormHtml, ruleRowsHtml } from './lib/rulesPanel.js';
 import { decideOwner } from './lib/account.js';
 import { refreshAdmin, rememberedAdmin } from './lib/admin.js';
 import { createScreenHud } from './lib/screenHud.js';
@@ -69,6 +72,7 @@ const state = {
   persisted: null,
   loginError: '',
   noteEdits: {}, // 앱 관리자가 고친 업데이트 노트
+  rules: { edits: {}, status: '' }, // 앱 관리자가 고친 분류 기준. status는 관리 화면에서 받는 중('loading')이나 못 받음('failed')
   update: null, // 새 버전이 나왔으면 그 번호
 };
 
@@ -548,15 +552,117 @@ function photoRow() {
 }
 // 앱 관리자에게만 보이는 화면. 설정 맨 아래 '앱 관리자'를 누르면 열린다. 항목을 더할 때는 ADMIN_TABS와 adminHtml에 넣고, 서버를 쓰는 기능을 더할 때는 firestore.rules에서도 isAdmin()으로 막는다
 function adminSection() {
-  return `<ul class="list is-inset is-apart"><li class="row clickable" role="button" data-action="admin"><span>앱 관리자<span class="sub">사용량, 화면 크기 값</span></span><span class="trail">${ico('chevron-right', 'ico--sm')}</span></li></ul>`;
+  return `<ul class="list is-inset is-apart"><li class="row clickable" role="button" data-action="admin"><span>앱 관리자<span class="sub">사용량, 분류 기준, 화면 크기 값</span></span><span class="trail">${ico('chevron-right', 'ico--sm')}</span></li></ul>`;
 }
-const ADMIN_TABS = [['usage', '사용량'], ['screen', '화면 크기 값']];
+const ADMIN_TABS = [['usage', '사용량'], ['rules', '분류 기준'], ['screen', '화면 크기 값']];
 function adminHtml() {
   const body = state.adminTab === 'screen'
     ? `<ul class="list is-inset">${toggleRow('screenHud', '화면 크기 값 띄우기', state.settings.screenHud)}</ul>
     <div class="section-footer">켜면 어느 화면에서나 맨 위에 값이 떠요. 화면이 틀어지면 그대로 캡처해 주세요. 이 폰에만 적용돼요.</div>`
+    : state.adminTab === 'rules' ? rulesTabHtml()
     : '<div class="pad" id="usage-panel"></div>';
   return { top: backBar('앱 관리자'), body: `<div class="admin-tabs" role="tablist" aria-label="앱 관리자 탭">${ADMIN_TABS.map(([id, label]) => `<button role="tab" aria-selected="${state.adminTab === id}" data-action="admin-tab" data-tab="${id}">${label}</button>`).join('')}</div>${body}` };
+}
+// 분류 기준 탭. 옛 기준 위에 고치지 않게, 서버의 지금 기준을 받은 다음에만 고칠 수 있다
+function rulesTabHtml() {
+  const { edits, status } = state.rules;
+  if (status === 'loading') return '<div class="empty"><div class="spinner" role="status" aria-label="불러오는 중"></div></div>';
+  if (status === 'failed') return '<div class="empty"><div class="t-title3">기준을 불러오지 못했어요</div><div class="t-footnote">인터넷 연결을 확인하고 다시 눌러 주세요.</div><button class="btn btn-bordered" data-action="rule-reload">다시 불러오기</button></div>';
+  return ruleRowsHtml(edits);
+}
+const rulesOpen = () => state.view?.type === 'admin' && state.adminTab === 'rules';
+function applyRules(edits) {
+  state.rules = { edits, status: '' };
+  useRules(edits);
+}
+async function openRules() {
+  state.rules.status = 'loading';
+  render();
+  try { applyRules(await refreshRules(() => withTimeout(fb.fetchShopRules(), 20000), { version: __VERSION__, force: true })); } catch (e) {
+    console.warn('shop rules', e);
+    state.rules.status = 'failed';
+  }
+  if (rulesOpen()) render();
+}
+// 쿠폰을 넣을 때 기준을 새로 본다. 앱이 업데이트된 뒤 한 번만 서버를 읽고, 못 받으면 폰에 남은 기준을 쓴다
+async function loadRules() {
+  if (!state.user || !navigator.onLine) return;
+  const edits = await refreshRules(() => withTimeout(fb.fetchShopRules(), 5000), { version: __VERSION__ });
+  if (!rulesOpen()) applyRules(edits);
+}
+// 저장하고 목록을 그 자리에서 다시 그린다. 스크롤과 찾던 말은 그대로 둔다
+async function saveRule(key, item, done) {
+  const edits = cleanRuleEdits(await withTimeout(fb.saveShopRule(key, item), 20000));
+  applyRules(edits);
+  await keepRules(edits, __VERSION__);
+  if (rulesOpen()) {
+    const at = $app.querySelector(':scope > .screen')?.scrollTop || 0;
+    const q = document.getElementById('rule-q')?.value || '';
+    await render();
+    const input = document.getElementById('rule-q');
+    if (input) { input.value = q; filterRules(q); }
+    const el = $app.querySelector(':scope > .screen');
+    if (el) el.scrollTop = at;
+  }
+  toast(done);
+}
+const ruleSaveError = (e) => (e?.code === 'permission-denied' ? '앱 관리자만 고칠 수 있어요.' : '저장하지 못했어요. 인터넷 연결을 확인하고 다시 눌러 주세요.');
+function filterRules(q) {
+  const want = q.replace(/\s/g, '').toLowerCase();
+  let any = false;
+  document.querySelectorAll('.rule-group').forEach((g) => {
+    let shown = false;
+    g.querySelectorAll('[data-find]').forEach((r) => { const hit = r.dataset.find.replace(/\s/g, '').includes(want); r.classList.toggle('hidden', !hit); shown ||= hit; });
+    g.classList.toggle('hidden', !shown);
+    any ||= shown;
+  });
+  document.getElementById('rule-none')?.classList.toggle('hidden', any);
+}
+// 기준 하나 고치기. key가 없으면 업체 추가
+function openRuleEditor(key) {
+  const rules = mergeRules(state.rules.edits);
+  const rule = key ? rules.find((r) => r.key === key) : null;
+  if (key && !rule) return;
+  $overlay.innerHTML = ruleFormHtml(rule);
+  const form = $overlay.querySelector('form');
+  form.querySelector('.al-actions').onmousedown = (e) => e.preventDefault(); // 업데이트 노트 창과 같은 까닭
+  const say = (m) => { form.querySelector('[data-role=msg]').textContent = m; };
+  const buttons = form.querySelectorAll('button');
+  let busy = false;
+  async function send(k, item, done) {
+    busy = true; say('');
+    buttons.forEach((b) => { b.disabled = true; });
+    try {
+      await saveRule(k, item, done);
+      if (form.isConnected) closeOverlay();
+    } catch (e) {
+      console.warn('rule save', e);
+      busy = false;
+      buttons.forEach((b) => { b.disabled = false; });
+      say(ruleSaveError(e));
+    }
+  }
+  form.onsubmit = (e) => {
+    e.preventDefault();
+    if (busy) return;
+    const f = Object.fromEntries(new FormData(form));
+    const r = !rule || rule.name ? readShopRule({ name: rule?.name, ...f }, { rules, key }) : readWords(f.words, { rules, key });
+    if (r.error) { say(r.error); return; }
+    // 바꾼 것이 없으면 저장하지 않는다. 저장하면 앱을 업데이트해도 이 기준은 옛것으로 남는다
+    if (rule && Object.entries(r.item).every(([k, v]) => JSON.stringify(v) === JSON.stringify(rule[k]))) { closeOverlay(); return; }
+    send(key || r.key, r.item, rule ? '기준을 고쳤어요' : `${f.name.trim()} 업체를 추가했어요`);
+  };
+  $overlay.onclick = (e) => {
+    const b = e.target.closest('[data-r]');
+    if (!b || busy) return;
+    if (b.dataset.r === '0') { closeOverlay(); return; }
+    if (b.dataset.r === 'undo') { send(key, null, '처음 기준으로 되돌렸어요'); return; }
+    if (!b.dataset.sure) { b.dataset.sure = '1'; b.textContent = '정말 지우기'; return; }
+    send(key, rule.state === 'added' ? null : { deleted: true }, `${rule.name} 업체를 지웠어요`);
+  };
+}
+async function quickRule(key, item, done) {
+  try { await saveRule(key, item, done); } catch (e) { console.warn('rule save', e); toast(ruleSaveError(e)); }
 }
 const usagePanel = createUsagePanel({ overlay: $overlay, closeOverlay, source: fb });
 const usageOpen = () => state.gate === 'app' && state.view?.type === 'admin' && state.adminTab === 'usage';
@@ -1086,10 +1192,12 @@ function showOcrStatus(s) {
   if (el) el.textContent = ocrRunningText(s);
 }
 async function runOcr(drafts) {
+  const rules = loadRules();
   for (const d of drafts) {
     if (!d.imageBlob) continue;
     try {
       const text = await recognizeText(d.imageBlob, { onStatus: showOcrStatus });
+      await rules;
       const r = parseCoupon(text);
       if (state.view?.draft === d) Object.assign(d, readForm()); // 입력하던 글자를 먼저 챙긴다
       d.ocrFilled = [];
@@ -1443,6 +1551,7 @@ document.addEventListener('compositionend', (e) => {
 });
 document.addEventListener('input', (e) => {
   if (e.target.id === 'q') applyQuery(e.target.value);
+  if (e.target.id === 'rule-q') filterRules(e.target.value);
   // 가게나 상품 이름을 적으면 카테고리가 따라간다. 적던 칸은 그대로 두고 카테고리 칸만 바꾼다
   if (e.target.id === 'f-issuer' || e.target.id === 'f-productName') {
     const v = state.view;
@@ -1477,7 +1586,7 @@ document.addEventListener('click', async (e) => {
     case 'tab': state.tab = el.dataset.tab; state.view = null; render(); scrollTop(); break;
     case 'add': openAddSheet(); break;
     case 'pick': document.getElementById('file').click(); break;
-    case 'manual': closeOverlay(); state.view = { type: 'form', queue: [manualDraft()], index: 0, draft: manualDraft() }; render(); scrollTop(); break;
+    case 'manual': closeOverlay(); loadRules(); state.view = { type: 'form', queue: [manualDraft()], index: 0, draft: manualDraft() }; render(); scrollTop(); break;
     case 'open': state.view = { type: 'detail', id }; render(); scrollTop(); break;
     case 'back': leaveDetail(); render(); break;
     case 'same-open': Object.assign(state.view.draft, readForm()); state.view = { type: 'detail', id, back: state.view }; render(); scrollTop(); break;
@@ -1487,7 +1596,14 @@ document.addEventListener('click', async (e) => {
     case 'note-add': openNoteEditor(); break;
     case 'note-edit': openNoteEditor(el.dataset.v); break;
     case 'admin': state.view = { type: 'admin' }; render(); scrollTop(); break;
-    case 'admin-tab': state.adminTab = el.dataset.tab; render(); scrollTop(); break;
+    case 'admin-tab': state.adminTab = el.dataset.tab; if (rulesOpen()) openRules(); else render(); scrollTop(); break;
+    case 'rule-reload': openRules(); break;
+    case 'rule-add': openRuleEditor(); break;
+    case 'rule-edit': openRuleEditor(el.dataset.key); break;
+    case 'rule-restore': quickRule(el.dataset.key, null, '업체를 되살렸어요'); break;
+    case 'rule-reset':
+      if (await confirmDialog({ title: '처음 기준으로 되돌릴까요?', message: '고치고 추가하고 지운 기준이 모두 사라져요. 되돌릴 수 없어요.', ok: '되돌리기', destructive: true })) quickRule(null, null, '처음 기준으로 되돌렸어요');
+      break;
     case 'clear-q': { const qi = document.getElementById('q'); if (qi) { qi.value = ''; qi.focus(); } applyQuery(''); break; }
     case 'show-all': state.showAll = true; render(); break;
     // 전체는 카테고리까지 풀고, 임박과 카테고리는 다시 누르면 풀린다
@@ -1764,6 +1880,7 @@ async function onUser(user) {
   }
   await setSetting('ownerUid', user.uid);
   state.admin = await rememberedAdmin(user.uid);
+  applyRules(await savedRules());
   state.gate = 'app';
   await reload();
   openFromLink();

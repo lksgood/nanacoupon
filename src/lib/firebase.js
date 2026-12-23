@@ -142,6 +142,23 @@ export function saveNoteEdit(version, item) {
   });
 }
 
+// ---- 앱 관리자가 고친 분류 기준(shopRules.js) ----
+const shopRulesDoc = () => doc(fs, 'shopRules', 'edits');
+export async function fetchShopRules() {
+  return (await getDocFromServer(shopRulesDoc())).data()?.items ?? {};
+}
+// 기준 하나만 바꾸고(item이 null이면 처음 기준으로), 저장된 뒤의 전체를 돌려준다. key가 null이면 모두 처음으로
+export function saveShopRule(key, item) {
+  return runTransaction(fs, async (tx) => {
+    const items = { ...(await tx.get(shopRulesDoc())).data()?.items };
+    if (key === null) Object.keys(items).forEach((k) => delete items[k]);
+    else if (item) items[key] = item;
+    else delete items[key];
+    tx.set(shopRulesDoc(), { items, updatedAt: serverTimestamp() });
+    return items;
+  });
+}
+
 // ---- 앱 관리자: 사용량(usagePanel.js) ----
 // 서버 함수가 적는 admin/{name} 문서를 보고 있는다. 화면을 연 동안만 쓴다. 문서가 없으면 null
 export function watchAdminDoc(name, onData, onError) {
