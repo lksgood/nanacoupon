@@ -495,10 +495,10 @@ function trashHtml() {
     const used = c.trashReason === 'used';
     const due = trashDueText(c.trashedAt);
     const line = (label, value) => `<span class="sub tline"><span class="tlabel">${label}</span><span>${value}</span></span>`;
-    return `<li class="row trash-row"><span class="what"><span class="tname">${esc(c.productName)}</span>
+    return `<li class="row is-link trash-row"><button data-action="open" data-id="${esc(c.id)}"><span class="what"><span class="tname">${esc(c.productName)}</span>
       <span class="sub tstate ${used ? 'is-used' : 'is-del'}"><span class="tmark">${ico(used ? 'check' : 'trash', 'ico--sm')}${formatDay(c.trashedAt)} ${used ? '사용 완료' : '삭제'}</span></span>
       ${line('유효기간', `<span class="nw">${isValidDateStr(c.expiryDate) ? formatExpiry(c.expiryDate) : '없음'}</span>`)}${due ? line('완전 삭제', `<span class="nw">${due.day}</span> <span class="nw">(${due.left})</span>`) : ''}</span>
-      <span class="trail"><button class="btn btn-sm btn-bordered" data-action="restore" data-id="${esc(c.id)}">되돌리기</button><button class="btn btn-icon btn-destructive" data-action="purge" data-id="${esc(c.id)}" aria-label="바로 지우기">${ico('trash', 'ico--sm')}</button></span></li>`; }).join('')}</ul>`
+      ${ico('chevron-right', 'ico--sm')}</button></li>`; }).join('')}</ul>`
     : `<div class="empty">${ico('trash')}<div class="t-title3">휴지통이 비어 있어요</div><div class="t-footnote">사용 완료하거나 삭제한 쿠폰이 여기로 와요.</div></div>`;
   return `<div class="navbar is-large"><span class="nb-title">휴지통</span></div>${body}`;
 }
@@ -990,6 +990,7 @@ const screenHud = createScreenHud();
 const showScreenHud = () => screenHud.show(state.gate === 'app' && state.admin === true && state.settings.screenHud === true);
 let renderSeq = 0;
 let composing = false; let renderAfterCompose = false;
+let trashScroll = null; // 휴지통 목록에서 상세로 들어갈 때 보던 자리
 let sorting = false; // 홈 영역이나 상세의 바코드를 끄는 중
 // 새 버전 알림 줄. 하단 메뉴가 있는 화면에만 나와서, 등록·수정하던 글자를 새로고침으로 잃지 않는다
 function updateBarHtml() {
@@ -1044,6 +1045,7 @@ async function render() {
   if (tabbar) screen.insertAdjacentHTML('afterend', `<div class="tabbar-wrap">${updateBarHtml()}${tabbarHtml()}</div>`);
   if (hadFocus) { const n = document.getElementById('q'); n?.focus(); n?.setSelectionRange(caret, caret); }
   screen.scrollTop = keepScroll;
+  if (!v && state.tab === 'trash' && trashScroll !== null) { screen.scrollTop = trashScroll; trashScroll = null; }
   showScreenHud();
   hydrateImages($app);
   hydrateBarcode();
@@ -1581,11 +1583,14 @@ document.addEventListener('click', async (e) => {
   const id = el.dataset.id;
   if (a === 'scrim') { if (e.target === el) closeOverlay(); return; }
   switch (a) {
-    case 'tab': state.tab = el.dataset.tab; state.view = null; render(); scrollTop(); break;
+    case 'tab': trashScroll = null; state.tab = el.dataset.tab; state.view = null; render(); scrollTop(); break;
     case 'add': openAddSheet(); break;
     case 'pick': document.getElementById('file').click(); break;
     case 'manual': closeOverlay(); state.view = { type: 'form', queue: [manualDraft()], index: 0, draft: manualDraft() }; render(); scrollTop(); break;
-    case 'open': state.view = { type: 'detail', id }; render(); scrollTop(); break;
+    case 'open':
+      // 휴지통에서 들어가면 보던 자리를 적어 두었다가 돌아올 때 되돌린다
+      if (state.tab === 'trash' && !state.view) trashScroll = $app.querySelector(':scope > .screen')?.scrollTop || 0;
+      state.view = { type: 'detail', id }; render(); scrollTop(); break;
     case 'back': leaveDetail(); render(); break;
     case 'same-open': Object.assign(state.view.draft, readForm()); state.view = { type: 'detail', id, back: state.view }; render(); scrollTop(); break;
     case 'form-skip': skipDraft(); break;
@@ -1627,11 +1632,11 @@ document.addEventListener('click', async (e) => {
         await trashCoupon(id, 'deleted'); leaveDetail(); toast('휴지통으로 옮겼어요'); await afterChange();
       }
       break;
-    case 'restore': case 'restore-detail':
-      await restoreCoupon(id); if (a === 'restore-detail') leaveDetail(true); toast('되돌렸어요'); await afterChange(); break;
-    case 'purge': case 'purge-detail':
+    case 'restore-detail':
+      await restoreCoupon(id); leaveDetail(true); toast('되돌렸어요'); await afterChange(); break;
+    case 'purge-detail':
       if (await confirmDialog({ title: '바로 지울까요?', message: '지우면 되돌릴 수 없어요.', ok: '지우기', destructive: true })) {
-        await purgeCoupon(id); if (a === 'purge-detail') leaveDetail(); toast('지웠어요'); await afterChange();
+        await purgeCoupon(id); leaveDetail(); toast('지웠어요'); await afterChange();
       }
       break;
     case 'edit': {
