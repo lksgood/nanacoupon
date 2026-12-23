@@ -170,7 +170,12 @@ describe('화면', () => {
     const html = ruleRowsHtml({ 'shop:이마트': shop({ category: 'beauty', also: ['E마트'], items: ['피코크'] }) });
     const row = html.match(/<li[^>]*data-key="shop:이마트"[^]*?<\/li>/)[0];
     expect(row).toMatch(/<b>이마트<\/b>/);
-    expect(row.match(/<span class="sub">[^]*?<\/span>/g)).toEqual(['<span class="sub"><b>다른 표기:</b> E마트</span>', '<span class="sub"><b>상품:</b> 피코크</span>', '<span class="sub">상품권은 1번 기준으로</span>']);
+    expect(row.match(/<span class="sub">[^]*?<\/span>/g)).toEqual(['<span class="sub"><b>다른 표기:</b> E마트</span>', '<span class="sub"><b>상품:</b> 피코크</span>']);
+  });
+  it('1번이 먼저라는 말은 1번 설명에 한 번만', () => {
+    const html = ruleRowsHtml({});
+    expect(html.match(/1번이 먼저/g)).toHaveLength(1);
+    expect(html.match(/<li[^>]*data-key="shop:이마트"[^]*?<\/li>/)[0]).not.toMatch(/class="sub"/);
   });
   it('업체 창에 상품권 체크가 없다', () => expect(ruleFormHtml(null)).not.toMatch(/checkbox|voucher/));
   it('상품권으로 넣을 이름에는 제목 없이 낱말만', () => {
