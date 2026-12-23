@@ -17,10 +17,10 @@ export function useRules(edits) {
   const rules = mergeRules(edits);
   const shops = rules.filter((r) => r.name);
   byName = new Map(shops.map((r) => [r.name, r.category]));
-  VOUCHER_SHOPS = new Set(shops.filter((r) => r.voucher).map((r) => r.name));
   ITEMS = shops.flatMap((r) => r.items.map((w) => ({ name: r.name, text: compact(w) })));
   KINDS = rules.filter((r) => r.key.startsWith('kind:')).map((r) => [r.category, r.words.map(hangulOnly)]);
   const pure = rules.find((r) => r.key === 'pure').words.map(compact);
+  VOUCHER_SHOPS = new Set(shops.filter((r) => [r.name, ...r.also].some((w) => pure.includes(compact(w)))).map((r) => r.name));
   DEPARTMENT = pure.includes('백화점');
   // '지역화폐'처럼 그 자체로 상품권인 낱말은 뒤에 붙는 말이 없어도 된다
   const any = pure.filter((w) => w !== '백화점').map((w) => (/(?:상품권|금액권|기프트카드|화폐)$/.test(w) ? w : `${w}(?:상품권|금액권|기프트카드)`));
