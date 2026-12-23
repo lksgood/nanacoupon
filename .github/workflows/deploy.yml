@@ -42,13 +42,23 @@ jobs:
         with:
           node-version: 22
           cache: npm
-      - run: npm ci && npm run build
+      - run: npm ci
+      # 앱 관리자가 고친 분류 기준을 앱 파일로 넣는다. 그래서 폰은 서버를 읽지 않아도 된다
+      - name: 분류 기준 담기
+        env:
+          SA: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: |
+          [ -n "$SA" ] || { echo "::error::FIREBASE_SERVICE_ACCOUNT Secret이 없어요"; exit 1; }
+          echo "$SA" > "$RUNNER_TEMP/sa.json"
+          GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/sa.json" node scripts/fetch-shop-rules.mjs
+          rm -f "$RUNNER_TEMP/sa.json"
+      - run: npm run build
         env:
           VITE_FIREBASE_API_KEY: ${{ vars.VITE_FIREBASE_API_KEY }}
           VITE_FIREBASE_APP_ID: ${{ vars.VITE_FIREBASE_APP_ID }}
           VITE_FIREBASE_MESSAGING_SENDER_ID: ${{ vars.VITE_FIREBASE_MESSAGING_SENDER_ID }}
           VITE_FIREBASE_VAPID_KEY: ${{ vars.VITE_FIREBASE_VAPID_KEY }}
-      # 서비스 계정 키는 이 단계에만 넘긴다
+      # 서비스 계정 키는 쓰는 단계에만 넘긴다
       - name: Hosting 배포
         env:
           SA: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}

@@ -25,7 +25,8 @@ import { parseCoupon } from './lib/ocrParse.js';
 import { ocrRunningText, ocrFailedText } from './lib/ocrNote.js';
 import { autoCategory, useRules } from './lib/shops.js';
 import { cleanRuleEdits, mergeRules, readShopRule, readWords } from './lib/shopRules.js';
-import { keepRules, refreshRules, savedRules } from './lib/ruleStore.js';
+import { currentRules, keepRules } from './lib/ruleStore.js';
+import shippedRules from './shop-rules.json';
 import { ruleFormHtml, ruleRowsHtml } from './lib/rulesPanel.js';
 import { decideOwner } from './lib/account.js';
 import { refreshAdmin, rememberedAdmin } from './lib/admin.js';
@@ -578,23 +579,22 @@ function applyRules(edits) {
 async function openRules() {
   state.rules.status = 'loading';
   render();
-  try { applyRules(await refreshRules(() => withTimeout(fb.fetchShopRules(), 20000), { version: __VERSION__, force: true })); } catch (e) {
+  try {
+    const { items, updatedAt } = await withTimeout(fb.fetchShopRules(), 20000);
+    const edits = cleanRuleEdits(items);
+    applyRules(edits);
+    await keepRules(edits, updatedAt);
+  } catch (e) {
     console.warn('shop rules', e);
     state.rules.status = 'failed';
   }
   if (rulesOpen()) render();
 }
-// 쿠폰을 넣을 때 기준을 새로 본다. 앱이 업데이트된 뒤 한 번만 서버를 읽고, 못 받으면 폰에 남은 기준을 쓴다
-async function loadRules() {
-  if (!state.user || !navigator.onLine) return;
-  const edits = await refreshRules(() => withTimeout(fb.fetchShopRules(), 5000), { version: __VERSION__ });
-  if (!rulesOpen()) applyRules(edits);
-}
 // 저장하고 목록을 그 자리에서 다시 그린다. 스크롤과 찾던 말은 그대로 둔다
 async function saveRule(key, item, done) {
   const edits = cleanRuleEdits(await withTimeout(fb.saveShopRule(key, item), 20000));
   applyRules(edits);
-  await keepRules(edits, __VERSION__);
+  await keepRules(edits, Date.now());
   if (rulesOpen()) {
     const at = $app.querySelector(':scope > .screen')?.scrollTop || 0;
     const q = document.getElementById('rule-q')?.value || '';
@@ -1192,12 +1192,10 @@ function showOcrStatus(s) {
   if (el) el.textContent = ocrRunningText(s);
 }
 async function runOcr(drafts) {
-  const rules = loadRules();
   for (const d of drafts) {
     if (!d.imageBlob) continue;
     try {
       const text = await recognizeText(d.imageBlob, { onStatus: showOcrStatus });
-      await rules;
       const r = parseCoupon(text);
       if (state.view?.draft === d) Object.assign(d, readForm()); // 입력하던 글자를 먼저 챙긴다
       d.ocrFilled = [];
@@ -1586,7 +1584,7 @@ document.addEventListener('click', async (e) => {
     case 'tab': state.tab = el.dataset.tab; state.view = null; render(); scrollTop(); break;
     case 'add': openAddSheet(); break;
     case 'pick': document.getElementById('file').click(); break;
-    case 'manual': closeOverlay(); loadRules(); state.view = { type: 'form', queue: [manualDraft()], index: 0, draft: manualDraft() }; render(); scrollTop(); break;
+    case 'manual': closeOverlay(); state.view = { type: 'form', queue: [manualDraft()], index: 0, draft: manualDraft() }; render(); scrollTop(); break;
     case 'open': state.view = { type: 'detail', id }; render(); scrollTop(); break;
     case 'back': leaveDetail(); render(); break;
     case 'same-open': Object.assign(state.view.draft, readForm()); state.view = { type: 'detail', id, back: state.view }; render(); scrollTop(); break;
@@ -1880,7 +1878,7 @@ async function onUser(user) {
   }
   await setSetting('ownerUid', user.uid);
   state.admin = await rememberedAdmin(user.uid);
-  applyRules(await savedRules());
+  applyRules(await currentRules(shippedRules));
   state.gate = 'app';
   await reload();
   openFromLink();

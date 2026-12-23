@@ -1,24 +1,12 @@
-// 앱 관리자가 고친 분류 기준을 폰에 기억해 둔다. 쿠폰을 넣을 때 쓰고, 서버는 앱이 업데이트된 뒤 한 번만 읽는다.
-// 그래서 고친 기준을 다른 폰에도 보내려면 앱 버전을 올려 배포한다(2026-12-23 사용자 결정).
+// 앱 관리자가 고친 분류 기준. 배포할 때 앱 파일(src/shop-rules.json)로 넣어서, 다른 폰은 서버를 읽지 않는다(2026-12-23 사용자 결정).
+// 관리자 폰에는 고친 기준과 그 시각을 남겨 두고, 앱에 든 것보다 나중이면 그것을 쓴다.
 import { getSetting, setSetting } from './db.js';
 import { cleanRuleEdits } from './shopRules.js';
 
-const read = () => getSetting('shopRules', null);
+export const keepRules = (items, at) => setSetting('shopRules', { items, at });
 
-export const savedRules = async () => cleanRuleEdits((await read())?.items);
-export const keepRules = (items, version) => setSetting('shopRules', { items, version });
-
-// ask(): 서버의 고친 기준. 못 받으면 폰에 남은 것을 쓴다. force는 관리 화면처럼 지금 값이 꼭 필요할 때이고, 못 받으면 오류를 낸다
-export async function refreshRules(ask, { version, force = false }) {
-  const saved = await read();
-  if (!force && saved?.version === version) return cleanRuleEdits(saved.items);
-  try {
-    const items = cleanRuleEdits(await ask());
-    await keepRules(items, version);
-    return items;
-  } catch (e) {
-    if (force) throw e;
-    console.warn('shop rules', e);
-    return cleanRuleEdits(saved?.items);
-  }
+// shipped: 앱에 넣어 온 기준 { updatedAt, items }
+export async function currentRules(shipped) {
+  const saved = await getSetting('shopRules', null);
+  return cleanRuleEdits(saved?.at >= (shipped.updatedAt || 0) ? saved.items : shipped.items);
 }
