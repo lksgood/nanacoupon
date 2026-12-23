@@ -590,14 +590,11 @@ function settingsHtml() {
 function accountHtml() {
   const sync = state.syncing ? '동기화 중…' : state.syncError ? esc(state.syncError) : state.lastSync ? `마지막 동기화 <span class="nw">${formatDay(state.lastSync)}</span> <span class="nw">${new Date(state.lastSync).toLocaleTimeString('ko-KR', { hour: 'numeric', minute: '2-digit' })}</span>` : '아직 동기화 전';
   return { top: backBar('구글 계정'), body: `<ul class="list is-inset">
-      <li class="row"><span style="overflow-wrap:anywhere">${esc(state.user.email)}<span class="sub">${sync}</span></span></li>
+      <li class="row clickable" role="button" data-action="account-menu"><span style="min-width:0;overflow-wrap:anywhere">${esc(state.user.email)}<span class="sub">${sync}</span></span><span class="trail">${ico('chevron-right', 'ico--sm')}</span></li>
       <li class="row"><span>아직 올리지 않은 변경</span><span class="trail">${state.pending}건</span></li>
       ${state.imagesPending ? `<li class="row"><span>이미지를 아직 못 받은 쿠폰<span class="sub">다른 폰에서 올리면 받아져요. 필요 없으면 지워도 돼요.</span></span><span class="trail">${state.imagesPending}개</span></li>` : ''}
       ${photoRow()}
-      <li class="row clickable" data-action="sync"><span>지금 동기화</span><span class="trail">${ico('chevron-right', 'ico--sm')}</span></li></ul>
-    <div class="pad acc-actions"><button class="btn btn-bordered btn-block" data-action="logout">로그아웃</button>
-    <div class="acc-erase"><button class="btn btn-filled btn-destructive btn-block" data-action="erase-all">모두 지우기</button>
-    <div class="t-footnote">서버와 이 폰의 쿠폰과 사진을 모두 지우고 로그아웃해요. 되돌릴 수 없어요.</div></div></div>` };
+      <li class="row clickable" data-action="sync"><span>지금 동기화</span><span class="trail">${ico('chevron-right', 'ico--sm')}</span></li></ul>` };
 }
 
 /* ---------- 화면: 내 저장 공간 ---------- */
@@ -1586,6 +1583,7 @@ document.addEventListener('click', async (e) => {
     }
     case 'login': doLogin(); break;
     case 'account': state.view = { type: 'account' }; render(); scrollTop(); break;
+    case 'account-menu': openAccountSheet(); break;
     case 'logout':
       if (await confirmDialog({ title: '로그아웃할까요?', message: '로그아웃하면 이 폰의 쿠폰을 지울지도 물어봐요.', ok: '로그아웃' })) {
         await refreshPhotoCounts();
@@ -1604,7 +1602,16 @@ document.addEventListener('click', async (e) => {
   }
 });
 
-/* ---------- 계정 지우기 ---------- */
+/* ---------- 계정 ---------- */
+// 로그아웃과 모두 지우기는 잘못 누르지 않게 화면에 두지 않고, 이메일 줄을 눌러야 나온다
+function openAccountSheet() {
+  $overlay.innerHTML = `<div class="overlay-scrim" data-action="scrim"><div class="sheet" role="dialog" aria-modal="true" aria-label="계정"><div class="grabber"></div><div class="sh-title">계정</div>
+    <div class="t-footnote acc-mail">${esc(state.user.email)}</div>
+    <button class="btn btn-bordered btn-block" data-action="logout">로그아웃</button>
+    <div class="acc-erase"><button class="btn btn-filled btn-destructive btn-block" data-action="erase-all">모두 지우기</button>
+    <div class="t-footnote">서버와 이 폰의 쿠폰과 사진을 모두 지우고 로그아웃해요. 되돌릴 수 없어요.</div></div>
+    <button class="btn btn-plain btn-block mt" data-action="viewer-close">닫기</button></div></div>`;
+}
 async function wipePhone() {
   await clearLocalData();
   await loadSettings();
