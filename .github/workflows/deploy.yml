@@ -1,9 +1,12 @@
 name: Build and deploy
 
 on:
+  # 문서(docs 폴더, .md 파일)만 바뀌면 테스트와 배포를 돌리지 않는다. 다른 파일이 하나라도 섞이면 다 돈다
   push:
     branches: [main]
+    paths-ignore: ['docs/**', '**.md']
   pull_request:
+    paths-ignore: ['docs/**', '**.md']
   workflow_dispatch:
 
 permissions:
