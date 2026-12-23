@@ -4,25 +4,28 @@ import { deletedRules, mergeRules } from './shopRules.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const mark = (r) => (r.state === 'edited' ? ' <small class="rule-mark">고침</small>' : r.state === 'added' ? ' <small class="rule-mark">추가함</small>' : '');
-const row = (r, title, sub) => `<li class="row clickable" role="button" data-action="rule-edit" data-key="${esc(r.key)}"${r.name ? ` data-find="${esc([r.name, ...r.also, ...r.items].join(' ').toLowerCase())}"` : ''}><span class="rule-text">${esc(title)}${mark(r)}<span class="sub">${esc(sub)}</span></span></li>`;
+// body와 lines는 이미 안전하게 바꾼 글
+const bold = (s) => `<b>${esc(s)}</b>`;
+const list = (words) => esc(words.join(', ') || '없음');
+const row = (r, body, lines = []) => `<li class="row clickable" role="button" data-action="rule-edit" data-key="${esc(r.key)}"${r.name ? ` data-find="${esc([r.name, ...r.also, ...r.items].join(' ').toLowerCase())}"` : ''}><span class="rule-text">${body}${mark(r)}${lines.map((l) => `<span class="sub">${l}</span>`).join('')}</span></li>`;
 
 export function ruleRowsHtml(edits) {
   const rules = mergeRules(edits);
   const pure = rules.find((r) => r.key === 'pure');
   const gone = deletedRules(edits);
-  const shopSub = (r) => [r.also.length && `다른 표기: ${r.also.join(', ')}`, r.items.length && `상품: ${r.items.join(', ')}`, r.voucher && r.category !== 'giftcard' && '금액권이면 상품권'].filter(Boolean).join(' · ');
+  const shopLines = (r) => [r.also.length && `${bold('다른 표기:')} ${list(r.also)}`, r.items.length && `${bold('상품:')} ${list(r.items)}`, r.voucher && r.category !== 'giftcard' && bold('금액권이면 상품권')].filter(Boolean);
   const shops = CATEGORIES.map((c) => {
-    const list = rules.filter((r) => r.name && r.category === c.key);
-    return list.length ? `<div class="rule-group"><div class="section-header">${c.label}</div><ul class="list is-inset">${list.map((r) => row(r, r.name, shopSub(r))).join('')}</ul></div>` : '';
+    const own = rules.filter((r) => r.name && r.category === c.key);
+    return own.length ? `<div class="rule-group"><div class="section-header">${c.label}</div><ul class="list is-inset">${own.map((r) => row(r, bold(r.name), shopLines(r))).join('')}</ul></div>` : '';
   }).join('');
   return `<div class="section-footer">쿠폰을 넣을 때 1번부터 차례로 보고, 먼저 맞는 것으로 정해요. 줄을 누르면 고칠 수 있어요.</div>
-    <div class="section-header">1. 항상 상품권인 이름</div><ul class="list is-inset">${row(pure, '상품권', pure.words.join(', ') || '없음')}</ul>
+    <div class="section-header">1. 항상 상품권인 이름</div><ul class="list is-inset">${row(pure, list(pure.words))}</ul>
     <div class="section-footer">이 이름 뒤에 상품권이나 금액권이 붙으면, 쓰는 가게가 CU여도 상품권이에요.</div>
     <div class="section-header">2. 업체 이름</div>
     <div class="pad rule-tools"><label class="searchbar"><input id="rule-q" type="search" placeholder="업체 찾기" aria-label="업체 찾기" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"></label><button class="btn btn-bordered btn-block" data-action="rule-add">업체 추가</button></div>
     ${shops}<div class="section-footer hidden" id="rule-none">찾는 업체가 없어요. 업체 추가로 넣어 주세요.</div>
     ${gone.length ? `<div class="section-header">지운 업체</div><ul class="list is-inset">${gone.map((r) => `<li class="row"><span class="rule-text">${esc(r.name)}</span><button class="btn btn-bordered btn-sm" data-action="rule-restore" data-key="${esc(r.key)}" aria-label="${esc(r.name)} 되살리기">되살리기</button></li>`).join('')}</ul>` : ''}
-    <div class="section-header">3. 상품 낱말</div><ul class="list is-inset">${rules.filter((r) => r.key.startsWith('kind:')).map((r) => row(r, categoryOf(r.category).label, r.words.join(', ') || '없음')).join('')}</ul>
+    <div class="section-header">3. 상품 낱말</div><ul class="list is-inset">${rules.filter((r) => r.key.startsWith('kind:')).map((r) => row(r, bold(categoryOf(r.category).label), [list(r.words)])).join('')}</ul>
     <div class="section-footer">업체를 모를 때 상품 이름에 이 낱말이 있으면 그 카테고리예요.</div>
     <div class="section-header">4. 그래도 모르면</div><div class="section-footer">3만원권이나 상품권이라고 적혀 있으면 상품권, 아니면 비워 둬요.</div>
     ${Object.keys(edits).length ? '<div class="pad"><button class="btn btn-bordered btn-destructive btn-block" data-action="rule-reset">처음 기준으로 되돌리기</button></div>' : ''}
