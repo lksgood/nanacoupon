@@ -17,7 +17,7 @@ describe('홈과 설정 화면', () => {
   });
   it('버전과 업데이트 노트는 설정 맨 위, 계정보다 앞에 한 번만 있다', () => {
     expect(main.split('data-action="notes"').length).toBe(2);
-    expect(main.indexOf('data-action="notes"')).toBeLessThan(main.indexOf('<div class="section-header">계정</div>'));
+    expect(main.indexOf('data-action="notes"')).toBeLessThan(main.indexOf('<div class="section-header">계정 / 디바이스</div>'));
   });
   it('글자 자동 입력은 끄는 설정이 없다(예전에 꺼 둔 값도 읽지 않는다)', () => {
     expect(main).not.toMatch(/ocrOn/);

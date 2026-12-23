@@ -563,19 +563,20 @@ const usageOpen = () => state.gate === 'app' && state.view?.type === 'admin' && 
 function settingsHtml() {
   const s = state.settings;
   const standalone = window.matchMedia('(display-mode: standalone)').matches || navigator.standalone;
+  const storageRow = `<li class="row clickable" role="button" data-action="storage"><span>내 저장 공간</span><span class="trail">${ico('chevron-right', 'ico--sm')}</span></li>`;
   const account = !fb.firebaseConfigured
-    ? `<li class="row"><span>동기화<span class="sub">서버 설정이 아직 없어요. 이 폰에만 저장돼요.</span></span></li>`
+    ? `<li class="row"><span>동기화<span class="sub">서버 설정이 아직 없어요. 이 폰에만 저장돼요.</span></span></li>${storageRow}`
     : state.user
       ? `<li class="row clickable" role="button" data-action="account"><span>${esc(state.user.email)}<span class="sub">${state.syncing ? '동기화 중…' : state.syncError ? esc(state.syncError) : state.lastSync ? `마지막 동기화 <span class="nw">${formatDay(state.lastSync)}</span> <span class="nw">${new Date(state.lastSync).toLocaleTimeString('ko-KR', { hour: 'numeric', minute: '2-digit' })}</span>` : '아직 동기화 전'}</span></span><span class="trail">${ico('chevron-right', 'ico--sm')}</span></li>
+         ${storageRow}
          <li class="row"><span>아직 올리지 않은 변경</span><span class="trail">${state.pending}건</span></li>
          ${state.imagesPending ? `<li class="row"><span>이미지를 아직 못 받은 쿠폰<span class="sub">다른 폰에서 올리면 받아져요. 필요 없으면 지워도 돼요.</span></span><span class="trail">${state.imagesPending}개</span></li>` : ''}
          ${photoRow()}
          <li class="row clickable" data-action="sync"><span>지금 동기화</span><span class="trail">${ico('chevron-right', 'ico--sm')}</span></li>`
-      : `<li class="row clickable" data-action="login"><span>구글로 로그인</span><span class="trail">${ico('chevron-right', 'ico--sm')}</span></li>`;
-  const used = storageText(state.usage);
+      : `<li class="row clickable" data-action="login"><span>구글로 로그인</span><span class="trail">${ico('chevron-right', 'ico--sm')}</span></li>${storageRow}`;
   return `<div class="navbar is-large"><span class="nb-title">설정</span></div>
     <ul class="list is-inset"><li class="row clickable" data-action="notes"><span>버전과 업데이트 노트<span class="sub">빌드 ${esc(BUILD_LABEL)}</span></span><span class="trail">v${esc(__VERSION__)} ${ico('chevron-right', 'ico--sm')}</span></li></ul>
-    <div class="section-header">계정</div><ul class="list is-inset">${account}</ul>
+    <div class="section-header">계정 / 디바이스</div><ul class="list is-inset">${account}</ul>
     <div class="section-header">만료 임박</div><ul class="list is-inset"><li class="row"><span>임박 기준</span><span class="trail"><div class="stepper"><button data-action="thr" data-d="-1" aria-label="빼기">${ico('minus', 'ico--sm')}</button><button class="val" data-action="thr-input" aria-label="임박 기준 ${s.threshold}일, 눌러서 직접 입력">${s.threshold}일</button><button data-action="thr" data-d="1" aria-label="더하기">${ico('plus', 'ico--sm')}</button></div></span></li></ul>
     <div class="section-header">홈 화면</div><ul class="list is-inset">${toggleRow('showFav', '즐겨찾기 보이기', s.showFav)}${toggleRow('showExp', '만료 임박 보이기', s.showExp)}</ul>
     <div class="section-footer">숨겨도 쿠폰은 전체 목록에 그대로 있어요. 순서는 홈에서 제목 오른쪽 손잡이를 끌어 바꿔요. 이 설정은 이 폰에만 적용돼요.</div>
@@ -586,13 +587,25 @@ function settingsHtml() {
          <li class="row clickable" data-action="lock-off"><span>앱 잠금 끄기</span><span class="trail">${ico('chevron-right', 'ico--sm')}</span></li>`
       : `<li class="row clickable" data-action="lock-on"><span>앱 잠금 켜기<span class="sub">PIN ${PIN_LENGTHS.join('자리 또는 ')}자리</span></span><span class="trail">${ico('chevron-right', 'ico--sm')}</span></li>`}</ul>
     <div class="section-footer">화면을 가리는 잠금이에요. 폰에 저장된 이미지 파일 자체를 암호화하지는 않아요. PIN을 잊으면 앱을 지우고 다시 로그인해야 해요.</div>
-    <div class="section-header">저장 공간</div><ul class="list is-inset">
-      <li class="row"><span>앱 데이터 보호<span class="sub">${state.persisted === true ? '켜짐 (브라우저가 함부로 지우지 않아요)' : state.persisted === false ? '꺼짐 (공간이 부족하면 지워질 수 있어요)' : '확인 중'}</span></span></li>
-      <li class="row"><span>사용량<span class="sub">이 앱이 쓰는 양 / 쓸 수 있는 한도</span></span><span class="trail">${used}</span></li>
-      <li class="row"><span>홈 화면 앱으로 실행 중</span><span class="trail">${standalone ? '예' : '아니요'}</span></li></ul>
-    <div class="section-footer">앱 아이콘을 지우면 이 폰의 쿠폰도 사라져요. 로그인해 두면 같은 구글 계정으로 다시 불러올 수 있어요.</div>
     <div class="section-header">정보</div><ul class="list is-inset"><li class="row is-link"><a href="./privacy.html"><span>개인정보 처리방침</span><span class="trail">${ico('chevron-right', 'ico--sm')}</span></a></li></ul>
     ${state.admin ? adminSection() : ''}`;
+}
+
+/* ---------- 화면: 내 저장 공간 ---------- */
+function storageHtml() {
+  const standalone = window.matchMedia('(display-mode: standalone)').matches || navigator.standalone;
+  return { top: backBar('내 저장 공간'), body: `<ul class="list is-inset">
+      <li class="row"><span>앱 데이터 보호<span class="sub">${state.persisted === true ? '켜짐 (브라우저가 함부로 지우지 않아요)' : state.persisted === false ? '꺼짐 (공간이 부족하면 지워질 수 있어요)' : '확인 중'}</span></span></li>
+      <li class="row"><span>사용량</span><span class="trail">${storageText(state.usage)}</span></li>
+      <li class="row"><span>홈 화면 앱으로 실행 중</span><span class="trail">${standalone ? '예' : '아니요'}</span></li></ul>
+    <div class="section-footer">사용량은 이 앱이 쓰는 양 / 쓸 수 있는 한도예요.<br>앱 아이콘을 지우면 이 폰의 쿠폰도 사라져요. 로그인해 두면 같은 구글 계정으로 다시 불러올 수 있어요.</div>` };
+}
+// 화면을 열 때마다 사용량을 다시 잰다
+async function openStorage() {
+  state.view = { type: 'storage' };
+  render(); scrollTop();
+  try { state.usage = await navigator.storage?.estimate?.(); } catch { return; }
+  if (state.view?.type === 'storage') render();
 }
 
 /* ---------- 화면: 업데이트 노트 ---------- */
@@ -895,6 +908,7 @@ async function render() {
   if (v?.type === 'form') { html = formHtml(v); tabbar = false; }
   else if (v?.type === 'detail') { html = await detailHtml(v.id); tabbar = false; }
   else if (v?.type === 'notes') { html = notesHtml(); tabbar = false; }
+  else if (v?.type === 'storage') { html = storageHtml(); tabbar = false; }
   else if (v?.type === 'admin') html = adminHtml();
   else if (state.tab === 'trash') html = trashHtml();
   else if (state.tab === 'settings') html = settingsHtml();
@@ -1461,6 +1475,7 @@ document.addEventListener('click', async (e) => {
     case 'back': leaveDetail(); render(); break;
     case 'same-open': Object.assign(state.view.draft, readForm()); state.view = { type: 'detail', id, back: state.view }; render(); scrollTop(); break;
     case 'form-skip': skipDraft(); break;
+    case 'storage': openStorage(); break;
     case 'notes': state.view = { type: 'notes' }; render(); scrollTop(); loadNoteEdits(); break;
     case 'note-add': openNoteEditor(); break;
     case 'note-edit': openNoteEditor(el.dataset.v); break;
@@ -1694,7 +1709,7 @@ async function updateAdmin(recheck = false) {
   if (state.user?.uid !== uid || state.admin === yes) return;
   state.admin = yes;
   showScreenHud();
-  if (state.tab === 'settings' && (!state.view || state.view.type === 'admin' || state.view.type === 'notes')) render();
+  if (state.tab === 'settings' && (!state.view || state.view.type === 'admin' || state.view.type === 'notes' || state.view.type === 'storage')) render();
 }
 async function onUser(user) {
   state.user = user ? { uid: user.uid, email: user.email } : null;
