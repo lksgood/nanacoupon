@@ -161,6 +161,17 @@ describe('화면', () => {
     expect(html).toMatch(/처음 기준으로 되돌리기/);
     expect(ruleRowsHtml({})).not.toMatch(/처음 기준으로 되돌리기|지운 업체/);
   });
+  it('업체 이름과 항목 이름은 두껍게, 항목마다 줄을 바꾼다', () => {
+    const html = ruleRowsHtml({ 'shop:이마트': shop({ category: 'beauty', also: ['E마트'], items: ['피코크'], voucher: true }) });
+    const row = html.match(/<li[^>]*data-key="shop:이마트"[^]*?<\/li>/)[0];
+    expect(row).toMatch(/<b>이마트<\/b>/);
+    expect(row.match(/<span class="sub">[^]*?<\/span>/g)).toEqual(['<span class="sub"><b>다른 표기:</b> E마트</span>', '<span class="sub"><b>상품:</b> 피코크</span>', '<span class="sub"><b>금액권이면 상품권</b></span>']);
+  });
+  it('항상 상품권인 이름에는 제목 없이 낱말만', () => {
+    const row = ruleRowsHtml({}).match(/<li[^>]*data-key="pure"[^]*?<\/li>/)[0];
+    expect(row).not.toMatch(/<b>/);
+    expect(row).toMatch(/>백화점, 신세계/);
+  });
   it('적은 글자를 그대로 태그로 쓰지 않는다', () => {
     const bad = '<img src=x>"나나';
     const edits = { [`shop:${bad}`]: shop({ also: [bad + '2'] }) };
