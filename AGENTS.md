@@ -27,7 +27,7 @@ GPT·Codex·Claude와 사람이 작업 전에 읽는 공통 안내예요. 문서
 ## 권한과 접근
 
 - 로그인한 구글 계정이 Firestore `config/allowlist` 문서의 `emails` 배열에 있어야 써요. 이 문서는 콘솔에서만 고쳐요(앱은 읽기·쓰기 불가).
-- 앱 관리자는 같은 문서의 `admins` 배열에 이메일이 있는 계정이에요(`emails`에도 있어야 해요). 규칙은 `firestore.rules`의 `isAdmin()`이에요. 관리자 전용 기능이 서버를 쓰면 꼭 이 함수로 막고, 화면에서 숨기기만 하지 않아요. 앱에서 관리자 항목은 설정 맨 아래 '앱 관리자' 화면(`src/main.js`의 `ADMIN_TABS`, `adminHtml()`)에 탭으로 넣고, 보일지는 `state.admin`(30일 기억, `src/lib/admin.js`)으로 정해요. 관리자도 다른 사람의 쿠폰은 못 봐요.
+- 앱 관리자는 같은 문서의 `admins` 배열에 이메일이 있는 계정이에요(`emails`에도 있어야 해요). 규칙은 `firestore.rules`의 `isAdmin()`이에요. 관리자 전용 기능이 서버를 쓰면 꼭 이 함수로 막고, 화면에서 숨기기만 하지 않아요. 앱에서 관리자 항목은 설정 맨 위 '앱 관리자' 화면(`src/main.js`의 `ADMIN_TABS`, `adminHtml()`)에 탭으로 넣고, 보일지는 `state.admin`(30일 기억, `src/lib/admin.js`)으로 정해요. 관리자도 다른 사람의 쿠폰은 못 봐요.
 - 관리자 이메일은 코드, 규칙, 문서, 테스트, 커밋, PR에 적지 않아요(공개 저장소).
 - 사용자 데이터는 `users/{uid}/…` 아래에만 있고 본인 uid만 읽고 써요. 규칙은 `firestore.rules`, `storage.rules`.
 - 서비스 계정 Secret(`FIREBASE_SERVICE_ACCOUNT`)이 있어서 main에 합치면 규칙·색인·`functions/`·Hosting이 Actions로 배포돼요. 새 구글 API가 필요한 기능을 넣으면 사용자가 구글 클라우드에서 그 API를 켜야 해요(배포 계정에는 켜는 권한이 없어요).
