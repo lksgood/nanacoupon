@@ -551,9 +551,9 @@ function photoRow() {
     : p.stored < p.total ? '동기화할 때마다 이어서 올려요' : ''; // 다 올렸으면 숫자만 보여 준다
   return `<li class="row"><span>사진 저장소(Storage)${sub ? `<span class="sub">${esc(sub)}</span>` : ''}</span><span class="trail" style="white-space:nowrap">${p.stored}/${p.total}장</span></li>`;
 }
-// 앱 관리자에게만 보이는 화면. 설정 맨 아래 '앱 관리자'를 누르면 열린다. 항목을 더할 때는 ADMIN_TABS와 adminHtml에 넣고, 서버를 쓰는 기능을 더할 때는 firestore.rules에서도 isAdmin()으로 막는다
+// 앱 관리자에게만 보이는 화면. 설정 맨 위 '앱 관리자'를 누르면 열린다. 항목을 더할 때는 ADMIN_TABS와 adminHtml에 넣고, 서버를 쓰는 기능을 더할 때는 firestore.rules에서도 isAdmin()으로 막는다
 function adminSection() {
-  return `<ul class="list is-inset is-apart"><li class="row clickable" role="button" data-action="admin"><span>앱 관리자<span class="sub">사용량, 분류 기준, 화면 크기 값</span></span><span class="trail">${ico('chevron-right', 'ico--sm')}</span></li></ul>`;
+  return `<ul class="list is-inset"><li class="row clickable" role="button" data-action="admin"><span>앱 관리자<span class="sub">사용량, 분류 기준, 화면 크기 값</span></span><span class="trail">${ico('chevron-right', 'ico--sm')}</span></li></ul>`;
 }
 const ADMIN_TABS = [['usage', '사용량'], ['rules', '분류 기준'], ['screen', '화면 크기 값']];
 function adminHtml() {
@@ -680,7 +680,8 @@ function settingsHtml() {
       ? `<li class="row clickable" role="button" data-action="account"><span>구글 계정</span><span class="trail">${state.syncError ? `${ico('alert', 'ico--sm')} 동기화 필요 ` : ''}${ico('chevron-right', 'ico--sm')}</span></li>${storageRow}`
       : `<li class="row clickable" data-action="login"><span>구글로 로그인</span><span class="trail">${ico('chevron-right', 'ico--sm')}</span></li>${storageRow}`;
   return `<div class="navbar is-large"><span class="nb-title">설정</span></div>
-    <ul class="list is-inset"><li class="row clickable" data-action="notes"><span>버전과 업데이트 노트<span class="sub">빌드 ${esc(BUILD_LABEL)}</span></span><span class="trail">v${esc(__VERSION__)} ${ico('chevron-right', 'ico--sm')}</span></li></ul>
+    ${state.admin ? adminSection() : ''}
+    <ul class="list is-inset${state.admin ? ' is-apart' : ''}"><li class="row clickable" data-action="notes"><span>버전과 업데이트 노트<span class="sub">빌드 ${esc(BUILD_LABEL)}</span></span><span class="trail">v${esc(__VERSION__)} ${ico('chevron-right', 'ico--sm')}</span></li></ul>
     <div class="section-header">계정 / 디바이스</div><ul class="list is-inset">${account}</ul>
     <div class="section-header">만료 임박</div><ul class="list is-inset"><li class="row"><span>임박 기준</span><span class="trail"><div class="stepper"><button data-action="thr" data-d="-1" aria-label="빼기">${ico('minus', 'ico--sm')}</button><button class="val" data-action="thr-input" aria-label="임박 기준 ${s.threshold}일, 눌러서 직접 입력">${s.threshold}일</button><button data-action="thr" data-d="1" aria-label="더하기">${ico('plus', 'ico--sm')}</button></div></span></li></ul>
     ${state.user ? notifSection(s, standalone) : ''}
@@ -692,8 +693,7 @@ function settingsHtml() {
          <li class="row clickable" data-action="lock-off"><span>앱 잠금 끄기</span><span class="trail">${ico('chevron-right', 'ico--sm')}</span></li>`
       : `<li class="row clickable" data-action="lock-on"><span>앱 잠금 켜기<span class="sub">PIN ${PIN_LENGTHS.join('자리 또는 ')}자리</span></span><span class="trail">${ico('chevron-right', 'ico--sm')}</span></li>`}</ul>
     <div class="section-footer">화면을 가리는 잠금이에요. 폰에 저장된 이미지 파일 자체를 암호화하지는 않아요. PIN을 잊으면 앱을 지우고 다시 로그인해야 해요.</div>
-    <div class="section-header">정보</div><ul class="list is-inset"><li class="row is-link"><a href="./privacy.html"><span>개인정보 처리방침</span><span class="trail">${ico('chevron-right', 'ico--sm')}</span></a></li></ul>
-    ${state.admin ? adminSection() : ''}`;
+    <div class="section-header">정보</div><ul class="list is-inset"><li class="row is-link"><a href="./privacy.html"><span>개인정보 처리방침</span><span class="trail">${ico('chevron-right', 'ico--sm')}</span></a></li></ul>`;
 }
 
 /* ---------- 화면: 구글 계정 ---------- */
