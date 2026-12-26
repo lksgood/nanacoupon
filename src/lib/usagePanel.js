@@ -301,7 +301,9 @@ export function bodyHtml(u, { past = false, billing = null, monthDays, tab = 'da
   const storageRegionBad = !!loc?.storage && !STORAGE_FREE_REGIONS.includes(loc.storage);
   const bm = billing?.months ? billing.months[Object.keys(billing.months).sort().reverse()[0]] : undefined;
 
-  let html = `<p class="muted small usage-top" data-testid="usage-collected">${past ? `지난 기록 · ${kstShort(u.collectedAt)} 기준(미국 서부 하루 끝)` : `${kstShort(u.collectedAt)} 기준 · 매시 정각에 새로 모아요.`}</p>`;
+  // 하루 한도 안내는 탭을 바꿔도 탭 줄이 밀리지 않게 지금 보기의 모든 탭에 둔다
+  let html = past ? '' : '<p class="muted small usage-top" data-testid="usage-reset">하루 한도는 한국 시간 오후 5시(여름엔 4시)에 다시 채워져요.</p>';
+  html += `<p class="muted small usage-top" data-testid="usage-collected">${past ? `지난 기록 · ${kstShort(u.collectedAt)} 기준(미국 서부 하루 끝)` : `현재: ${kstShort(u.collectedAt)} 기준 · 매시 정각에 새로 모아요.`}</p>`;
   if (late) html += '<p class="usage-warn small">2시간 넘게 새로 모으지 못했어요. 서버 함수가 멈췄는지 확인이 필요해요.</p>';
   if (failed.length) html += `<p class="usage-warn small" data-testid="usage-errors">이번에 못 가져온 부분이 있어요: ${esc(failed.map((k) => SECTION_NAME[k] ?? k).join(', '))}</p>`;
 
@@ -319,7 +321,7 @@ export function bodyHtml(u, { past = false, billing = null, monthDays, tab = 'da
   if (curTab === 'day') {
     html += `<div data-testid="usage-day">${scopeGroupsHtml(items.filter((it) => it.tab === 'day'))}`;
     if (monthMode) html += monthDays.length ? `<section class="usage-svc usage-month-table"><h4 class="usage-svc-title">날짜별 표</h4>${monthTableHtml(monthDays)}</section>` : '<p class="muted small" data-testid="usage-month-none">그 달 날짜별 기록이 없어요.</p>';
-    html += `<p class="muted small usage-hint">${monthMode ? '달로 보면 하루 한도 항목은 그 달에 가장 많이 쓴 날 기준이에요.' : past ? '그날 하루(미국 서부 기준) 사용량이에요. 항목을 누르면 자세히 보여요.' : '하루 한도는 한국 시간 오후 5시(여름엔 4시)에 다시 채워져요. 항목을 누르면 자세히 보여요.'}</p></div>`;
+    html += `<p class="muted small usage-hint">${monthMode ? '달로 보면 하루 한도 항목은 그 달에 가장 많이 쓴 날 기준이에요.' : past ? '그날 하루(미국 서부 기준) 사용량이에요. 항목을 누르면 자세히 보여요.' : '항목을 누르면 자세히 보여요.'}</p></div>`;
   }
   if (curTab === 'month') {
     html += `<div data-testid="usage-month">${scopeGroupsHtml(items.filter((it) => it.tab === 'month'))}`;
