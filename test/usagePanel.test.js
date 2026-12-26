@@ -139,3 +139,26 @@ describe('앱 관리자 화면', () => {
     }
   });
 });
+
+describe('사용량 화면: 위쪽 안내 줄', () => {
+  const at = Date.UTC(2026, 11, 26, 9, 0);
+  const RESET = '다시 채워져요';
+  const lines = (opts) => { const d = document.createElement('div'); d.innerHTML = bodyHtml({ collectedAt: at }, { now: at, ...opts }); return [...d.querySelectorAll('.usage-top')].map((x) => x.textContent); };
+  it('지금 보기는 어느 탭에서나 하루 한도 안내 바로 아래에 "현재: 날짜 기준"이 온다', () => {
+    ['day', 'month', 'bill'].forEach((tab) => {
+      const [reset, collected, ...rest] = lines({ tab, billing: { status: 'ok', checkedAt: at } });
+      expect(reset).toBe('하루 한도는 한국 시간 오후 5시(여름엔 4시)에 다시 채워져요.');
+      expect(collected).toMatch(/^현재: .+ 기준 · 매시 정각에 새로 모아요\.$/);
+      expect(rest).toEqual([]);
+    });
+  });
+  it('하루 한도 안내는 한 번만 나온다', () => { expect(bodyHtml({ collectedAt: at }, { now: at }).split('하루 한도는').length).toBe(2); });
+  it('지난 기록(날짜, 달)에는 하루 한도 안내와 "현재"가 없다', () => {
+    [{ past: true }, { past: true, monthDays: [] }].forEach((o) => {
+      const l = lines(o);
+      expect(l.length).toBe(1);
+      expect(l[0]).toMatch(/^지난 기록 · /);
+      expect(l[0]).not.toContain(RESET);
+    });
+  });
+});

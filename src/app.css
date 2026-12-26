@@ -316,6 +316,7 @@ body:has(.update-bar) #toast{bottom:calc(var(--tabbar-h) + 16px + 78px)}
 #usage-panel .small,.usage-sheet .small{font-size:var(--fs-cap)}
 #usage-panel button:focus-visible,.admin-tabs button:focus-visible{outline:3px solid var(--ring);outline-offset:-3px}
 #usage-panel .usage-top{margin-bottom:8px}
+#usage-panel .usage-top:has(+ .usage-top){margin-bottom:2px}
 #usage-panel .usage-sub{margin-bottom:12px}
 #usage-panel .usage-empty{padding:48px 0;text-align:center}
 #usage-panel .usage-error{padding:24px 0;color:var(--bad)}
