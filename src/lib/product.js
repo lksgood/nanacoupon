@@ -10,6 +10,9 @@ const MAX_PART = 0.45; // 이보다 넓으면 상품이 아니라 쿠폰 전체�
 const MIN_CELLS = 8; // 가로세로가 이보다 작으면 버린다
 // 이 점수가 넘어야 상품 그림으로 본다. 실제 쿠폰에서 상품은 1.0 이상, 글자와 로고는 0.25 이하였다
 export const MIN_PRODUCT = 0.5;
+// 목록처럼 작은 사진 칸(색이 고른 정사각형) 한가운데 있는 그림은 작아도 상품이다. 그만큼 점수를 더 준다
+const IN_FRAME = 2;
+const FRAME_CENTER = 0.15; // 칸 가운데에서 벗어나도 되는 정도(칸 크기 대비)
 
 function shrink({ width: W, height: H, data }) {
   const k = Math.max(1, Math.min(W, H * 2) / GRID);
@@ -68,7 +71,19 @@ export function findParts(img, barcode = null) {
   const bar = barcode && { x0: barcode.x / k - 1, x1: (barcode.x + barcode.w) / k + 1, y0: barcode.y / k - 1, y1: (barcode.y + barcode.h) / k + 1 };
   const parts = [];
 
-  const add = (x0, x1, y0, y1, own) => {
+  // 바탕이 사진 칸인지: 거의 정사각형이고, 네 변이 모두 그 바탕색이다
+  const isFrame = (b) => {
+    const bw = b.x1 - b.x0 + 1; const bh = b.y1 - b.y0 + 1;
+    if (Math.abs(bw - bh) > Math.max(bw, bh) * 0.08 || bw > w * 0.6) return false;
+    let on = 0;
+    for (let x = b.x0; x <= b.x1; x++) on += (flat.ids[b.y0 * w + x] === b.id) + (flat.ids[b.y1 * w + x] === b.id);
+    for (let y = b.y0; y <= b.y1; y++) on += (flat.ids[y * w + b.x0] === b.id) + (flat.ids[y * w + b.x1] === b.id);
+    return on >= (bw + bh) * 2 * 0.85;
+  };
+  const centered = (b, x0, x1, y0, y1) => Math.abs(x0 + x1 - b.x0 - b.x1) / 2 <= (b.x1 - b.x0) * FRAME_CENTER
+    && Math.abs(y0 + y1 - b.y0 - b.y1) / 2 <= (b.y1 - b.y0) * FRAME_CENTER;
+
+  const add = (x0, x1, y0, y1, own, boost = 1) => {
     const bw = x1 - x0 + 1; const bh = y1 - y0 + 1;
     if (bw < MIN_CELLS || bh < MIN_CELLS || bw * bh > N * MAX_PART) return;
     if (bar && x0 < bar.x1 && x1 > bar.x0 && y0 < bar.y1 && y1 > bar.y0) return;
@@ -87,12 +102,13 @@ export function findParts(img, barcode = null) {
     if (!n) return;
     let variety = 0; // 색이 얼마나 여러 가지인지(엔트로피)
     for (const c of colors.values()) variety -= (c / n) * Math.log2(c / n);
-    const score = Math.sqrt(n / N) * (0.3 + Math.min(1, vivid / n / 60)) * Math.max(0.2, variety) * Math.sqrt(n / (bw * bh)) * Math.min(1, bh / 16);
+    const score = Math.sqrt(n / N) * (0.3 + Math.min(1, vivid / n / 60)) * Math.max(0.2, variety) * Math.sqrt(n / (bw * bh)) * Math.min(1, bh / 16) * boost;
     parts.push({ x: x0 * k, y: y0 * k, w: bw * k, h: bh * k, score });
   };
 
   // 바탕에 둘러싸인 덩어리. 한 칸씩 부풀려서 조금 떨어진 글자나 그림 조각을 한 덩어리로 잇는다
   for (const base of bases) {
+    const frame = isFrame(base);
     const near = new Uint8Array(N);
     for (let y = base.y0; y <= base.y1; y++) {
       for (let x = base.x0; x <= base.x1; x++) {
@@ -105,7 +121,7 @@ export function findParts(img, barcode = null) {
     const { ids, groups } = label(w, h, (i) => near[i] === 1);
     for (const g of groups) {
       if (g.x0 <= base.x0 || g.x1 >= base.x1 || g.y0 <= base.y0 || g.y1 >= base.y1) continue; // 바탕 밖으로 이어진 것
-      add(g.x0 + 1, g.x1 - 1, g.y0 + 1, g.y1 - 1, (i) => ids[i] === g.id && flat.ids[i] !== base.id);
+      add(g.x0 + 1, g.x1 - 1, g.y0 + 1, g.y1 - 1, (i) => ids[i] === g.id && flat.ids[i] !== base.id, frame && centered(base, g.x0, g.x1, g.y0, g.y1) ? IN_FRAME : 1);
     }
   }
 

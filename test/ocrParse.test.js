@@ -35,6 +35,22 @@ const BK = `0000-0000-0000-0000
 제품금액                                                    9,900 원
 할인금액                                               할인 2.900원`;
 
+// 카카오톡 '내 쿠폰함' 화면. 유의사항이 길고 영문을 숫자로 잘못 읽는다
+const BOX = `000000000000 코드번호 복사
+9298고     메가1460ㅇ커피
+[메가460ㅇ커피] (106)메가리카노
+2027.01.27까지
+※ 쿠폰은 교환, 환불, 연장이 불가능합니다.
+
+[유의사항]                                             '
+- 본 쿠폰은 전국 메가118(커피 매장에서 사용 가능합니다.(일부 매장 제외)
+- 타 쿠폰 중복사용이나 포인트 적립 및 제휴카드 할인은 브랜드사 정책에 따릅니
+다.
+[사용장소]
+- 울산: 홈플러스 울산점
+- 경남: 김해롯데워터파크점, 김해공항국내선점
+※본 쿠폰은 고객에게 전액 무상으로 제공되는 쿠폰입니다.`;
+
 describe('유효기간', () => {
   it('한글 날짜', () => { expect(findExpiry(KAKAO)).toBe('2026-12-23'); expect(findExpiry(KAKAO2)).toBe('2027-02-13'); });
   it('점 표기와 "까지"', () => { expect(findExpiry(MEGA)).toBe('2026-12-31'); expect(findExpiry(BK)).toBe('2026-09-13'); });
@@ -62,6 +78,24 @@ describe('가게와 이름', () => {
   it('쿠폰명 표기가 있으면 그 값, 의미 없는 값(위클리 쿠폰)은 건너뜀', () => { expect(findName('쿠폰명   봄맞이 아메리카노')).toBe('봄맞이 아메리카노'); expect(findName(BK)).toBe('갈릭불고기와퍼 세트'); });
   it('표기가 없으면 상품 이름처럼 보이는 줄', () => { expect(findName(KAKAO2)).toBe('롯데)아몬드빼빼로(지함)'); expect(findName(MEGA)).toContain('할인'); });
   it('글자가 없거나 쓰레기뿐이면 빈 값', () => { expect(findName('')).toBe(''); expect(findName('|| \\\\ ===\n12 34')).toBe(''); });
+});
+
+describe('안내문이 긴 쿠폰', () => {
+  it('안내문 대신 상품 이름과 업체를 고르고, 잘못 읽은 영문을 바로잡음', () => {
+    expect(parseCoupon(BOX)).toEqual({ expiryDate: '2027-01-27', amount: '', issuer: '메가MGC커피', productName: '[메가MGC커피] (ICE)메가리카노', category: 'cafe' });
+    expect(parseCoupon(BOX.replace('메가460ㅇ커피]', '메가 46ㅇ커피]')).productName).toBe('[메가MGC커피] (ICE)메가리카노');
+  });
+  it('안내 문장 속의 브랜드사, 교환처에서는 업체 칸이 아님', () => {
+    expect(findIssuer('할인은 브랜드사 정책에 따릅니')).toBe('');
+    expect(findIssuer('교환처에서 바코드를 보여 주기')).toBe('');
+    expect(findIssuer('브랜드   버거킹')).toBe('버거킹');
+    expect(findIssuer('사용처: 이디야')).toBe('이디야');
+  });
+  it('안내문만 있으면 이름을 비워 둠', () => { expect(findName('[유의사항]\n본 쿠폰은 고객에게 무상으로 제공되는 쿠폰입니다.')).toBe(''); });
+  it('카페가 아니거나 다른 업체의 이름은 바꾸지 않음', () => {
+    expect(parseCoupon('교환처   GS25\n롯데)아몬드빼빼로(106)').productName).toBe('롯데)아몬드빼빼로(106)');
+    expect(parseCoupon('교환처   스타벅스\n아이스 카페 아메리카노').productName).toBe('아이스 카페 아메리카노');
+  });
 });
 
 describe('한 번에', () => {

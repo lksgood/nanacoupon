@@ -105,10 +105,16 @@ function shopsIn(line, asShop) {
 // 안내문에는 다른 업체나 상품권 이야기가 섞여 있어서 보지 않는다
 const GUIDE_HEAD = /^[^가-힣A-Za-z0-9]*(?:유의|주의|이용|사용)\s*(?:사항|안내|방법)/;
 const GUIDE = /니다|세요|습니|불가|가능|않|제외|유의|고객\s*센터|문의|제휴|적립|통신사|중복|※|^\s*[·•*]|(?:구매|주문|결제|사용)\s*시/;
-function bodyLines(text) {
+export function bodyLines(text) {
   const lines = text.split('\n').map((l) => l.trim()).filter(Boolean);
   const end = lines.findIndex((l) => GUIDE_HEAD.test(l));
   return (end < 0 ? lines : lines.slice(0, end)).filter((l) => !GUIDE.test(l));
+}
+
+// 글자 읽기가 한국어 데이터뿐이라 '메가MGC커피'의 영문을 '메가460ㅇ커피'처럼 읽는다. 업체를 알면 상품 이름 속의 그 자리를 바로잡는다
+export function fixShopName(productName, shop) {
+  const m = shop.match(/^([가-힣]{2,})[A-Za-z]+([가-힣]{2,})$/);
+  return m ? productName.replace(new RegExp(`${m[1]}\\s?[^가-힣\\s]{1,8}\\s?${m[2]}`, 'g'), shop) : productName;
 }
 
 // '롯데)아몬드빼빼로'처럼 만든 회사를 앞에 적는 것은 편의점 상품 표기. 이 회사는 쓸 수 있는 가게가 아니다

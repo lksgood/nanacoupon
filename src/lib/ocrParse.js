@@ -1,7 +1,7 @@
 // OCR로 읽은 글자에서 쿠폰 정보를 추리는 규칙. 순수 함수라 테스트로 확인한다.
 // 결과는 "추정"이라서 화면에서 사용자가 확인·수정한 뒤 저장한다.
 import { isValidDateStr } from './dates.js';
-import { guessFromText } from './shops.js';
+import { bodyLines, fixShopName, guessFromText } from './shops.js';
 
 const pad = (n) => String(n).padStart(2, '0');
 const DATE_RE = /(20\d{2})\s*[년.\-/]\s*(\d{1,2})\s*[월.\-/]\s*(\d{1,2})/g;
@@ -36,9 +36,9 @@ export function findAmount(text) {
   return n >= 100 ? `${n.toLocaleString('ko-KR')}원` : '';
 }
 
-// '교환처' 옆에 적힌 글자 그대로. 잘못 읽은 글자도 들어 있다
+// '교환처' 옆에 적힌 글자 그대로. 잘못 읽은 글자도 들어 있다. '브랜드사 정책', '교환처에서' 같은 안내 문장은 아니다
 function rawIssuer(text) {
-  const m = text.match(/(?:교환처|사용처|대상\s*매장|(?<!노)브랜드)\s*[:：]?\s*([^\n]{2,24})/);
+  const m = text.match(/(?:교환처|사용처|대상\s*매장|(?<!노)브랜드)(?![사별에의은는을를])\s*[:：]?\s*([^\n]{2,24})/);
   return m ? m[1].replace(/[|\\]/g, '').trim().split(/\s{2,}/)[0].trim() : '';
 }
 export function findIssuer(text) {
@@ -48,11 +48,12 @@ export function findIssuer(text) {
   return ok ? v : '';
 }
 
-const STOP = /유효|기간|교환처|주문번호|카카오|쿠폰번호|사용|안내|모바일\s*상품권|바코드|쿠폰정보|주문방법|결제|금액|유의|문의|선물|받은|보낸|확인|배송|설정|매장|만료/;
+const STOP = /유효|기간|교환처|주문번호|카카오|쿠폰번호|사용|안내|모바일\s*상품권|바코드|쿠폰정보|주문방법|결제|금액|유의|문의|선물|받은|보낸|확인|배송|설정|매장|만료|코드\s*번호|쿠폰함/;
 export function findName(text) {
   const named = text.match(/(?:쿠폰명|상품명|제품명)\s*[:：]?\s*([^\n]{2,40})/);
   if (named) { const v = named[1].trim().split(/\s{3,}/)[0].trim(); if (v && !/^위클리/.test(v)) return v; }
-  const lines = text.split('\n').map((l) => l.replace(/[|\\_=]+/g, ' ').replace(/\s+/g, ' ').trim()).filter(Boolean);
+  // 유의사항의 긴 문장이 상품 이름보다 점수가 높아서, 안내문은 빼고 고른다
+  const lines = bodyLines(text).map((l) => l.replace(/[|\\_=]+/g, ' ').replace(/\s+/g, ' ').trim()).filter(Boolean);
   let best = ''; let bestScore = 0;
   for (const l of lines) {
     const hangul = (l.match(/[가-힣]/g) || []).length;
@@ -66,9 +67,14 @@ export function findName(text) {
   return bestScore >= 3 ? best : '';
 }
 
+// 커피 이름의 (ICE)를 (106), (1CE)처럼 읽는다
+const fixIce = (name) => name.replace(/([(\[])[1Il|][0CcGO6][6EeB8]([)\]])/g, '$1ICE$2');
+
 export function parseCoupon(text) {
   const t = String(text || '');
-  const productName = findName(t);
-  const shop = guessFromText(t, { issuer: findIssuer(t), rawIssuer: rawIssuer(t), productName });
+  const seen = findName(t);
+  const shop = guessFromText(t, { issuer: findIssuer(t), rawIssuer: rawIssuer(t), productName: seen });
+  const named = fixShopName(seen, shop.issuer);
+  const productName = shop.category === 'cafe' ? fixIce(named) : named;
   return { expiryDate: findExpiry(t), amount: findAmount(t), issuer: shop.issuer, productName, category: shop.category };
 }
