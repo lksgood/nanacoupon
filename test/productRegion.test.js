@@ -43,6 +43,17 @@ describe('상품 그림 자동으로 찾기', () => {
     const { found, region } = suggestProductRegion(c.img, bar);
     expect(found).toBe(true); expect(covers(region, { x: 40, y: 50, w: 720, h: 660 })).toBe(true);
   });
+  it('목록처럼 작은 사진 칸 가운데의 작은 상품도 찾는다. 칸이 없거나 구석에 있으면 상품으로 보지 않는다', () => {
+    const make = (frame, x) => {
+      const c = canvas(1200, 2700); const bar = c.bars(230, 340, 750, 170);
+      c.rect(0, 660, 1200, 320, [243, 243, 243]); if (frame) c.rect(45, 700, 230, 230, [255, 255, 255]);
+      c.art(x, 740, 90, 150); c.text(315, 780, 400);
+      return suggestProductRegion(c.img, bar);
+    };
+    const { found, region } = make(true, 115);
+    expect(found).toBe(true); expect(covers(region, { x: 115, y: 740, w: 90, h: 150 })).toBe(true);
+    expect(make(false, 115).found).toBe(false); expect(make(true, 58).found).toBe(false);
+  });
   it('글자와 바코드뿐이면 못 찾았다고 하고, 바코드와 겹치지 않는 칸을 준다', () => {
     const c = canvas(400, 800); c.text(100, 100, 200); c.text(80, 160, 240); const bar = c.bars(60, 280, 280, 90);
     const { found, region } = suggestProductRegion(c.img, bar);
