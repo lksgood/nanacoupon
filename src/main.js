@@ -47,6 +47,7 @@ import { liftField, lockPage, scrollToTop } from './lib/appShell.js';
 import { storageText } from './lib/storageText.js';
 import { suggestProductRegion, findParts, partAt, squareAround } from './lib/product.js';
 import { guardScroll } from './lib/scrollGuard.js';
+import { zoomable } from './lib/imageZoom.js';
 
 const $app = document.getElementById('app');
 const $overlay = document.getElementById('overlay');
@@ -1661,7 +1662,8 @@ document.addEventListener('click', async (e) => {
       const ob = await readOriginal(id);
       if (!ob) { toast('원본 이미지를 읽지 못했어요'); break; }
       const url = URL.createObjectURL(ob);
-      $overlay.innerHTML = `<div class="viewer"><div class="vbar"><button class="btn btn-icon" data-action="viewer-close" aria-label="닫기">${ico('close')}</button></div><img src="${url}" alt="쿠폰 원본"></div>`;
+      $overlay.innerHTML = `<div class="viewer"><div class="vbar"><button class="btn btn-icon" data-action="viewer-close" aria-label="닫기">${ico('close')}</button></div><div class="zoomstage"><img src="${url}" alt="쿠폰 원본" draggable="false"></div></div>`;
+      zoomable($overlay.querySelector('.zoomstage'), $overlay.querySelector('.zoomstage img'));
       break;
     }
     case 'viewer-close': closeOverlay(); break;
