@@ -63,7 +63,9 @@ a{color:var(--link)}
 .overlay-scrim .sheet{width:100%;max-width:560px;max-height:calc(100% - var(--safe-top));overflow-y:auto;overscroll-behavior:contain;padding-bottom:calc(var(--sp-24) + var(--safe-bottom))}
 .viewer{position:absolute;inset:0;background:#111;z-index:60;display:flex;flex-direction:column}
 .viewer .vbar{display:flex;justify-content:flex-end;padding:calc(var(--safe-top) + 8px) 12px 8px}
-.viewer img{flex:1;min-height:0;object-fit:contain;width:100%}
+/* 원본 보기 확대(src/lib/imageZoom.js). 커진 그림은 이 칸 안에서 잘려서 닫기 버튼 줄을 덮지 않는다 */
+.zoomstage{flex:1;min-height:0;position:relative;overflow:hidden}
+.zoomstage img{position:absolute;left:0;top:0;width:100%;height:100%;object-fit:contain;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 #toast{position:absolute;left:50%;bottom:calc(96px + var(--safe-bottom));transform:translateX(-50%) translateY(20px);background:var(--ink);color:#fff;font:400 var(--fs-cap) var(--font-body);padding:10px 16px;border-radius:var(--r-md);opacity:0;pointer-events:none;transition:.2s;z-index:80;width:max-content;max-width:90%;text-align:center}
 #toast.show{opacity:.96;transform:translateX(-50%)}
 .center-screen{flex:1;min-height:0;overflow-y:auto;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:var(--sp-16);padding:var(--sp-32);text-align:center;word-break:keep-all}
